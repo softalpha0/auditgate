@@ -63,6 +63,8 @@ export interface Jira {
   findAuditIssues(auditId: string): Promise<{ id: string; key: string; findingId: string }[]>;
   /** Display name of each issue's assignee, or null when unassigned. */
   getAssignees(issueKeys: string[]): Promise<Record<string, string | null>>;
+  /** The site's address, such as https://example.atlassian.net, or undefined if Jira didn't say. */
+  siteUrl(): Promise<string | undefined>;
   /** Display names for Atlassian account IDs. Unknown IDs are left out. */
   getUserNames(accountIds: string[]): Promise<Record<string, string>>;
 }

@@ -25,10 +25,20 @@ describe("parseMarkdownReport (demo/reports/vault-v2-audit.md)", () => {
     expect(result.meta).toEqual({
       name: "Vault v2 audit",
       auditor: "AuditGate demo (internal review)",
+      commit: "16b9a19b8abb41043380cdb80719b67e949b7aa1",
       scope: ["src/TokenVault.sol", "src/PriceOracle.sol", "src/RewardsDistributor.sol"],
     });
-    // The sample report has no SHA yet, so the only warning is about that.
-    expect(result.warnings).toEqual([expect.stringContaining("Commit line isn't a commit SHA")]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("warns about a Commit line that isn't a SHA, and ignores it", () => {
+    const placeholder = parseMarkdownReport(
+      report("vault-v2-audit.md").replace(/^\*\*Commit:\*\*.*$/m, "**Commit:** to be filled in"),
+    );
+    expect(placeholder.meta.commit).toBeUndefined();
+    expect(placeholder.warnings).toEqual([
+      expect.stringContaining("Commit line isn't a commit SHA"),
+    ]);
   });
 
   it("reads every field of a finding", () => {

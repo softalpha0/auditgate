@@ -230,6 +230,15 @@ export const forgeJira: Jira = {
     return out;
   },
 
+  async siteUrl() {
+    const res = await api.asApp().requestJira(route`/rest/api/3/serverInfo`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return undefined;
+    const body = (await res.json()) as { baseUrl?: string };
+    return body.baseUrl?.replace(/\/+$/, "");
+  },
+
   async getUserNames(accountIds) {
     const out: Record<string, string> = {};
     const ids = accountIds.filter((id) => /^[A-Za-z0-9:_-]+$/.test(id)).slice(0, 50);

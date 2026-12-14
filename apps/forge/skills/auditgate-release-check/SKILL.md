@@ -22,7 +22,7 @@ All four accept an optional `projectKey` and `audit` name. Leave them out when t
 1. Critical and High findings block a release while they are Open, In fix, Fixed awaiting re-check, or Drifted. Accepted risks don't block.
 2. With "block on unreviewed changes" on, any change to an audited file also blocks, until a project admin signs off a re-review at that exact commit in AuditGate.
 3. Never say a finding is fixed or verified unless an action result says so. These actions can't change anything. Status changes and re-review sign-offs happen in AuditGate in Jira.
-4. Always cite Jira keys so people can click through.
+4. Always cite Jira keys. To link one, use its `jiraUrl` from the result exactly. Never build a Jira address yourself.
 5. If an action returns `error`, tell the user what it says. Don't guess an answer instead.
 
 ## Example

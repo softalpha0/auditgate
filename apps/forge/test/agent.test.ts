@@ -90,6 +90,22 @@ describe("release-readiness", () => {
       /No audit matches "v9"/,
     );
   });
+
+  it("links each finding to its issue on the real site, and leaves the link out when Jira won't say", async () => {
+    const { deps, jira } = await setup();
+    const answer = await releaseReadiness(deps, { projectKey: "vault" });
+    const c01 = answer.blocking.find((f) => f.id === "C-01")!;
+    expect(c01.jiraUrl).toBe(`https://example.atlassian.net/browse/${c01.jiraKey}`);
+
+    jira.site = undefined;
+    const noSite = await releaseReadiness(deps, { projectKey: "vault" });
+    expect(noSite.blocking[0]).not.toHaveProperty("jiraUrl");
+    expect(noSite.blocking[0]!.jiraKey).toMatch(/^VAULT-\d+$/);
+
+    jira.site = "javascript:alert(1)";
+    const bad = await releaseReadiness(deps, { projectKey: "vault" });
+    expect(bad.blocking[0]).not.toHaveProperty("jiraUrl");
+  });
 });
 
 describe("list-open-findings", () => {

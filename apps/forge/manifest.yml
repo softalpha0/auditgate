@@ -5,6 +5,16 @@ app:
   runtime:
     name: nodejs24.x
     memoryMB: 512
+  # Required for apps with rovo:skill or rovo:mcp from 5 Jan 2027. Limits: tag 8 characters,
+  # description 100, keywords 50 in total.
+  rovo:
+    tag: auditgt
+    description: Smart contract audit findings in Jira, release readiness and audit drift
+    keywords:
+      - audit
+      - release-gate
+      - drift
+      - smart-contract
 
 modules:
   jira:projectPage:

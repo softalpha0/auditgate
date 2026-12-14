@@ -1,7 +1,7 @@
 # Vault v2 audit
 
 **Auditor:** AuditGate demo (internal review)
-**Commit:** to be filled in after the demo repo is pushed to Bitbucket
+**Commit:** 16b9a19b8abb41043380cdb80719b67e949b7aa1
 **Scope:**
 
 - src/TokenVault.sol

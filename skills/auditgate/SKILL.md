@@ -32,7 +32,7 @@ A Jira site admin must first install AuditGate and allow external MCP access for
 2. For "what changed?", run `git diff --name-status <auditedCommit> HEAD` in the repository yourself if you have a terminal, then pass the output to `check-drift`. If you can't run git, call `check-drift` with no files and relay the command it returns.
 3. Never claim a finding is fixed or verified unless a tool result says so. These tools can't change anything; status changes happen in the AuditGate panel on the Jira issue, and a project admin clears changed audited code with a re-review sign-off at a commit.
 4. Critical and High findings block a release while Open, In fix, Fixed awaiting re-check, or Drifted. Accepted risks don't block, but always mention them.
-5. Cite Jira keys (for example `KAN-13`) so people can click through.
+5. Cite Jira keys (for example `KAN-13`). To link one, use its `jiraUrl` from the result exactly. Never build a Jira address yourself.
 
 ## Example
 

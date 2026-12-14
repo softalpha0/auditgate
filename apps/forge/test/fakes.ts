@@ -149,6 +149,11 @@ export class FakeJira implements Jira {
     return Object.fromEntries(issueKeys.map((k) => [k, this.assignees[k] ?? null]));
   }
 
+  site: string | undefined = "https://example.atlassian.net";
+  async siteUrl() {
+    return this.site;
+  }
+
   async getUserNames(accountIds: string[]) {
     return Object.fromEntries(
       accountIds.filter((id) => this.users[id]).map((id) => [id, this.users[id] as string]),

@@ -50,6 +50,21 @@ interface Resolved {
   project: { id: string; key: string; name: string };
   /** Other audits in the same project, so the agent can offer them. */
   otherAudits: string[];
+  /** The Jira site's address, such as https://example.atlassian.net. Empty if Jira didn't say. */
+  siteUrl: string;
+}
+
+/**
+ * The agent writes links in its answers. Without a real address it makes one up, so every
+ * finding carries its issue's URL, built from the site Jira reports.
+ */
+async function siteUrlOf(deps: Deps): Promise<string> {
+  try {
+    const url = (await deps.jira.siteUrl()) ?? "";
+    return /^https:\/\/[^/]+$/.test(url) ? url : "";
+  } catch {
+    return ""; // Links are a nicety; never fail an answer over them.
+  }
 }
 
 /**
@@ -102,7 +117,10 @@ export async function resolveAudit(deps: Deps, payload: ActionPayload): Promise<
     );
   }
 
-  const findings = await deps.store.listFindings(match.audit.id);
+  const [findings, siteUrl] = await Promise.all([
+    deps.store.listFindings(match.audit.id),
+    siteUrlOf(deps),
+  ]);
   findings.sort(
     (a, b) => compareSeverity(a.severity, b.severity) || a.externalId.localeCompare(b.externalId),
   );
@@ -113,6 +131,7 @@ export async function resolveAudit(deps: Deps, payload: ActionPayload): Promise<
     otherAudits: candidates
       .filter((c) => c !== match)
       .map((c) => `${c.audit.name} (${c.project.key})`),
+    siteUrl,
   };
 }
 
@@ -128,10 +147,11 @@ function auditInfo(r: Resolved) {
   };
 }
 
-function brief(f: StoredFinding) {
+function brief(f: StoredFinding, siteUrl: string) {
   return {
     id: f.externalId,
     jiraKey: f.jiraKey ?? "not created yet",
+    ...(f.jiraKey && siteUrl ? { jiraUrl: `${siteUrl}/browse/${f.jiraKey}` } : {}),
     severity: f.severity,
     status: STATUS_WORDS[f.status],
     title: f.title,
@@ -154,8 +174,8 @@ export async function releaseReadiness(deps: Deps, payload: ActionPayload) {
     audit: auditInfo(r),
     safeToShip: gate.pass,
     gateMessage: gate.message,
-    blocking: gate.blocking.map((id) => brief(byId.get(id) as StoredFinding)),
-    acceptedRisks: gate.accepted.map((id) => brief(byId.get(id) as StoredFinding)),
+    blocking: gate.blocking.map((id) => brief(byId.get(id) as StoredFinding, r.siteUrl)),
+    acceptedRisks: gate.accepted.map((id) => brief(byId.get(id) as StoredFinding, r.siteUrl)),
     findingsBySeverity: countBy(r.findings, (f) => f.severity),
     findingsByStatus: countBy(r.findings, (f) => STATUS_WORDS[f.status]),
     codeChanges:
@@ -194,7 +214,7 @@ export async function listOpenFindings(deps: Deps, payload: ActionPayload) {
     openCount: open.length,
     openBySeverity: countBy(open, (f) => f.severity),
     blocksRelease: open.some((f) => isGatingSeverity(f.severity)),
-    findings: open.slice(0, MAX_LIST).map(brief),
+    findings: open.slice(0, MAX_LIST).map((f) => brief(f, r.siteUrl)),
     ...(open.length > MAX_LIST
       ? { note: `Showing the ${MAX_LIST} most severe of ${open.length}.` }
       : {}),
@@ -234,7 +254,7 @@ export async function getFinding(deps: Deps, payload: ActionPayload) {
   return {
     audit: auditInfo(r),
     finding: {
-      ...brief(finding),
+      ...brief(finding, r.siteUrl),
       lines: finding.lines ? `${finding.lines[0]}-${finding.lines[1]}` : undefined,
       code: [finding.contract, finding.fn].filter(Boolean).join(".") || undefined,
       owner: owner ?? "Unassigned in Jira",
