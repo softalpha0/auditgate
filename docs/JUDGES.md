@@ -25,7 +25,7 @@ AuditGate is two Forge apps, because one Forge app can't run in both Jira and Bi
 
 ## 3. Open a finding
 
-Open any issue, for example `[C-01] Anyone can set the oracle price`. The **AuditGate finding** panel shows:
+Open any issue, for example `[C-01] Anyone can set the oracle price`. The first time, click the **Apps** button under the issue title (the hexagon icon), then **AuditGate finding**. The panel then stays on the issue. It shows:
 
 - severity, status and where the finding came from;
 - a link to the exact lines at the audited commit;
@@ -85,20 +85,20 @@ By default the Bitbucket app reads Jira and never writes to it. To see drift rec
 
 ## 7. Rovo agent and MCP tools
 
-These need Rovo. We couldn't run them on our own test site, which doesn't have Rovo agents, so this section hasn't been tried end to end. The actions call the same code as the gate in sections 2 to 4, and that code is covered by the test suite.
+These need Rovo. We tested both on a fresh Codegeist development site (`forge site provision`) on 14 and 15 December 2026, following this guide.
 
-**Rovo agent.** In Rovo chat, pick the **AuditGate** agent and try a conversation starter: "Is the latest release safe to ship?", "Summarize open audit findings by severity" or "Who owns H-03?". The agent answers only from its four read-only actions and cites Jira keys. For "What changed since the audit?" it asks for the changed files and gives the `git diff` command.
+**Rovo agent.** Click **Ask Rovo**, pick the **AuditGate** agent and try a conversation starter: "Is the latest release safe to ship?", "Summarize open audit findings by severity" or "Who owns H-03?". The agent answers only from its four read-only actions and cites Jira keys. For "What changed since the audit?" it asks for the changed files and gives the `git diff` command. On our test site it answered: "Not safe to ship: 4 Critical or High findings are open", then listed C-01 and H-01 to H-03, each linked to its issue.
 
 **MCP tools.** External MCP access is off by default.
 
-1. In Atlassian Administration, go to **Apps > Sites > your site > Connected apps > AuditGate**, and turn on its four tools: release readiness, list open findings, get finding, check drift.
+1. In Atlassian Administration, go to **Apps > Sites > your site > Connected apps > AuditGate > View app details**. At the bottom of **Details**, under **Tools**, turn on **Expose tools to MCP-compatible apps**.
 2. Add `https://mcp.atlassian.com/forge/dc6e5d7c-6f3b-4766-af94-425ef105f7a4` as a remote MCP server in your client (Claude, Claude Code, Cursor and others), and approve access for your site.
-3. Ask the same questions. `skills/auditgate/SKILL.md` in the repository tells an agent when to use each tool.
+3. Ask the same questions. `skills/auditgate/SKILL.md` in the repository tells an agent when to use each tool. We connected it to Claude as a custom connector; `release-readiness`, `check-drift` and `get-finding` all answered with the site's real issue links.
 
 ## Known limitations
 
 - In Bitbucket, a custom merge check can block a merge only on the Premium plan, with the check set to Required. On Free and Standard it runs and shows the full result, but Bitbucket doesn't stop the merge.
-- The Rovo agent and MCP tools need a site with Rovo. They're untested on a live Rovo site (see section 7).
+- The Rovo agent and MCP tools need a site with Rovo. Developer sites from go.atlassian.com/cloud-dev don't have it; Codegeist development sites do.
 - The check runs on new pushes to a pull request and on merge. A pull request opened from a branch that already existed gets its first result on the next push or merge attempt.
 - Each new commit that touches audited code needs its own re-review sign-off. That is deliberate: a sign-off covers exactly the code someone reviewed.
 - Supported report formats: Markdown in the template at `demo/reports/TEMPLATE.md`, Slither JSON, and Aderyn JSON. No PDF import.
