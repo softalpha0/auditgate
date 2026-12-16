@@ -13,9 +13,14 @@ export type FindingStatus = (typeof FINDING_STATUSES)[number];
 
 export type FindingSource = "slither" | "aderyn" | "markdown";
 
+/** Where the audited code lives. Missing means Bitbucket, as before GitHub and GitLab. */
+export type CodeHost = "bitbucket" | "github" | "gitlab";
+
 export interface RepoRef {
+  /** Bitbucket workspace, GitHub owner, or GitLab group (subgroups with "/"). */
   workspace: string;
   slug: string;
+  host?: CodeHost;
 }
 
 export interface Location {

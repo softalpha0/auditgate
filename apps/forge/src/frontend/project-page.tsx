@@ -24,7 +24,7 @@ import ForgeReconciler, {
   Toggle,
   xcss,
 } from "@forge/react";
-import { SEVERITIES, type Severity } from "@auditgate/core";
+import { SEVERITIES, type CodeHost, type Severity } from "@auditgate/core";
 import type {
   AuditDetail,
   AuditSummary,
@@ -342,9 +342,22 @@ const PreviewMessage = ({ preview }: { preview: ReportPreview }) => (
 
 // ---------- New audit ----------
 
+const HOSTS: { label: string; value: CodeHost }[] = [
+  { label: "Bitbucket", value: "bitbucket" },
+  { label: "GitHub", value: "github" },
+  { label: "GitLab", value: "gitlab" },
+];
+
+const WORKSPACE_LABEL: Record<CodeHost, string> = {
+  bitbucket: "Bitbucket workspace",
+  github: "GitHub owner",
+  gitlab: "GitLab group",
+};
+
 interface FormState {
   name: string;
   auditor: string;
+  host: CodeHost;
   workspace: string;
   repoSlug: string;
   auditedCommit: string;
@@ -388,6 +401,7 @@ const NewAudit = ({ done, cancel }: { done: (id: string) => void; cancel: () => 
   const [form, setForm] = useState<FormState>({
     name: "",
     auditor: "",
+    host: "bitbucket",
     workspace: "",
     repoSlug: "",
     auditedCommit: "",
@@ -430,6 +444,7 @@ const NewAudit = ({ done, cancel }: { done: (id: string) => void; cancel: () => 
     const input: CreateAuditInput = {
       name: form.name,
       auditor: form.auditor,
+      host: form.host,
       workspace: form.workspace,
       repoSlug: form.repoSlug,
       auditedCommit: form.auditedCommit,
@@ -491,10 +506,26 @@ const NewAudit = ({ done, cancel }: { done: (id: string) => void; cancel: () => 
             placeholder="e.g. Acme Security, or Internal"
             onChange={set("auditor")}
           />
+          <Stack space="space.050">
+            <Label labelFor="host">Code host</Label>
+            <Select
+              inputId="host"
+              options={HOSTS}
+              value={HOSTS.find((h) => h.value === form.host)}
+              onChange={(option: { value?: string } | null) =>
+                setForm((f) => ({ ...f, host: (option?.value as CodeHost) ?? "bitbucket" }))
+              }
+            />
+            <HelperMessage>
+              {form.host === "bitbucket"
+                ? "The merge check runs in the AuditGate for Bitbucket app."
+                : `The check runs in ${form.host === "github" ? "GitHub Actions" : "GitLab CI"}. Setup: docs/GITHUB_GITLAB.md in the AuditGate repository.`}
+            </HelperMessage>
+          </Stack>
           <Inline space="space.200" shouldWrap>
             <Field
               id="workspace"
-              label="Bitbucket workspace"
+              label={WORKSPACE_LABEL[form.host]}
               value={form.workspace}
               placeholder="e.g. auditgate-demo"
               onChange={set("workspace")}
@@ -1299,6 +1330,17 @@ const ConnectBitbucket = ({ back }: { back: () => void }) => {
               </Text>
               <Link href="https://id.atlassian.com/manage-profile/security/api-tokens" openNewTab>
                 Create an API token
+              </Link>
+              <Text>
+                GitHub Actions and GitLab CI use the same values: the site ID, the signing secret,
+                the email and the token. Set the audit&apos;s workspace and repository to the GitHub
+                owner and repository, or the GitLab group and project.
+              </Text>
+              <Link
+                href="https://github.com/softalpha0/auditgate/blob/main/docs/GITHUB_GITLAB.md"
+                openNewTab
+              >
+                Set up GitHub or GitLab
               </Link>
             </Stack>
           </Box>

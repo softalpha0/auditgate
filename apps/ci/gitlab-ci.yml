@@ -1,0 +1,21 @@
+# AuditGate for GitLab CI. Fails the merge request pipeline while a Critical or High audit finding
+# is open in Jira, or while audited code changed without a re-review.
+#
+# In your .gitlab-ci.yml:
+#   include:
+#     - remote: https://raw.githubusercontent.com/softalpha0/auditgate/main/apps/ci/gitlab-ci.yml
+#
+# Then add masked CI/CD variables: AUDITGATE_JIRA_SITE_ID, AUDITGATE_JIRA_EMAIL,
+# AUDITGATE_JIRA_TOKEN, AUDITGATE_SIGNING_SECRET. Setup: docs/GITHUB_GITLAB.md.
+auditgate:
+  stage: test
+  image: node:24
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    # The audited commit must be in the checkout.
+    GIT_DEPTH: 0
+    AUDITGATE_VERSION: main
+  script:
+    - curl -fsSL "https://raw.githubusercontent.com/softalpha0/auditgate/${AUDITGATE_VERSION}/apps/ci/auditgate-check.mjs" -o /tmp/auditgate-check.mjs
+    - node /tmp/auditgate-check.mjs

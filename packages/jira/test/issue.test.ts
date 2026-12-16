@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   ISSUE_PROPERTY_KEY,
   bitbucketSourceUrl,
+  sourceUrl,
   createIssueBody,
   issueSummary,
   pickIssueTypeId,
@@ -42,6 +43,26 @@ describe("bitbucketSourceUrl", () => {
       /src\/A%20B\.sol#lines-7$/,
     );
     expect(bitbucketSourceUrl(audit, { file: "src/A.sol" })).toMatch(/src\/A\.sol$/);
+  });
+});
+
+describe("sourceUrl", () => {
+  it("links GitHub and GitLab audits to their own host", () => {
+    const at = (host: "github" | "gitlab", workspace = "softalpha0") => ({
+      ...audit,
+      repo: { workspace, slug: "vault-v2", host },
+    });
+    expect(sourceUrl(at("github"), { file: "src/TokenVault.sol", lines: [36, 43] })).toBe(
+      "https://github.com/softalpha0/vault-v2/blob/3f1c2a9e0b7d4c6a8e5f1b2c3d4e5f6a7b8c9d0e/src/TokenVault.sol#L36-L43",
+    );
+    expect(
+      sourceUrl(at("gitlab", "acme/contracts"), { file: "src/TokenVault.sol", lines: [7, 7] }),
+    ).toBe(
+      "https://gitlab.com/acme/contracts/vault-v2/-/blob/3f1c2a9e0b7d4c6a8e5f1b2c3d4e5f6a7b8c9d0e/src/TokenVault.sol#L7",
+    );
+    expect(sourceUrl(audit, { file: "src/A.sol" })).toBe(
+      bitbucketSourceUrl(audit, { file: "src/A.sol" }),
+    );
   });
 });
 

@@ -1,0 +1,28 @@
+# AuditGate for GitHub Actions. Fails the job while a Critical or High audit finding is open in
+# Jira, or while audited code changed without a re-review. Same rules as the Bitbucket merge check.
+# Setup: docs/GITHUB_GITLAB.md.
+name: AuditGate
+description: Blocks a pull request while a Critical or High audit finding is open in Jira, or while audited code changed without a re-review.
+author: AuditGate
+branding:
+  icon: shield
+  color: red
+inputs:
+  jira-site-id:
+    description: Your Jira site ID (cloud ID), shown in Jira under AuditGate > Connect Bitbucket.
+    required: true
+  jira-email:
+    description: Email of the Atlassian account that owns the API token.
+    required: true
+  jira-token:
+    description: Atlassian API token that can read Jira issues. Store it as a secret.
+    required: true
+  signing-secret:
+    description: The 64-character signing secret from Jira, AuditGate > Connect Bitbucket. Store it as a secret.
+    required: true
+  repo:
+    description: The audit's workspace/repository in Jira, if it isn't this repository's owner/name.
+    required: false
+runs:
+  using: node24
+  main: auditgate-check.mjs

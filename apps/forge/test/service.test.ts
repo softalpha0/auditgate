@@ -90,6 +90,25 @@ describe("createAudit", () => {
     ).rejects.toThrow(/name.*Bitbucket workspace.*40-character SHA/s);
   });
 
+  it("takes a GitHub audit, or a GitLab group with subgroups, and links to that host", async () => {
+    const ctx = makeDeps();
+    const gh = await createAudit(
+      ctx.deps,
+      caller,
+      input({ host: "github", workspace: "softalpha0" }),
+    );
+    const detail = await getAudit(ctx.deps, "10000", gh.id);
+    expect(detail.findings.find((f) => f.sourceUrl)?.sourceUrl).toMatch(
+      /^https:\/\/github\.com\/softalpha0\/vault-v2\/blob\//,
+    );
+    await expect(
+      createAudit(ctx.deps, caller, input({ host: "gitlab", workspace: "acme/contracts" })),
+    ).resolves.toBeTruthy();
+    await expect(createAudit(ctx.deps, caller, input({ host: "svn" as "github" }))).rejects.toThrow(
+      /Pick Bitbucket, GitHub or GitLab/,
+    );
+  });
+
   it("refuses when the user can't create issues in the project", async () => {
     const { deps } = makeDeps({
       userJira: {

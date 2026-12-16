@@ -24,6 +24,8 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm exec vitest run
+      - name: The committed GitHub Action bundle matches the source
+        run: git diff --exit-code apps/ci/auditgate-check.mjs || (echo "Run pnpm build and commit apps/ci/auditgate-check.mjs" && exit 1)
 
   forge:
     name: Forge manifest and bundle

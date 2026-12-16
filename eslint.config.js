@@ -12,6 +12,7 @@ export default tseslint.config(
       "**/coverage/**",
       "demo/contracts/**",
       "apps/forge/static/*/build/**",
+      "apps/ci/auditgate-check.mjs",
     ],
   },
   js.configs.recommended,

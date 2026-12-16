@@ -3,3 +3,4 @@ demo/contracts/out
 demo/contracts/cache
 demo/reports/*.json
 evidence
+apps/ci/auditgate-check.mjs

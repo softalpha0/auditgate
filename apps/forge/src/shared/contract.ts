@@ -4,7 +4,7 @@
  * code into a frontend bundle.
  */
 import type { ContractFingerprint } from "@auditgate/bytecode";
-import type { Audit, FindingStatus, HistoryEntry, Severity } from "@auditgate/core";
+import type { Audit, CodeHost, FindingStatus, HistoryEntry, Severity } from "@auditgate/core";
 import type { ReportFormat, ReportMeta } from "@auditgate/parsers";
 
 export type ImportState = "queued" | "running" | "done" | "failed";
@@ -129,6 +129,8 @@ export interface ReportPreview {
 export interface CreateAuditInput {
   name: string;
   auditor: string;
+  /** Where the code lives, for source links. Missing means Bitbucket. */
+  host?: CodeHost;
   workspace: string;
   repoSlug: string;
   auditedCommit: string;

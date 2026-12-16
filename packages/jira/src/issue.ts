@@ -23,6 +23,27 @@ const SOURCE_LABEL: Record<Finding["source"], string> = {
   markdown: "Markdown audit report",
 };
 
+/** Link to a file at the audited commit on the audit's code host, with the lines highlighted. */
+export function sourceUrl(
+  audit: Pick<Audit, "repo" | "auditedCommit">,
+  location: Location,
+): string {
+  const host = audit.repo.host ?? "bitbucket";
+  if (host === "bitbucket") return bitbucketSourceUrl(audit, location);
+  const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
+  const repo = `${enc(audit.repo.workspace)}/${encodeURIComponent(audit.repo.slug)}`;
+  const file = enc(location.file);
+  const lines = location.lines;
+  if (host === "github") {
+    const base = `https://github.com/${repo}/blob/${audit.auditedCommit}/${file}`;
+    if (!lines) return base;
+    return `${base}#L${lines[0]}${lines[1] !== lines[0] ? `-L${lines[1]}` : ""}`;
+  }
+  const base = `https://gitlab.com/${repo}/-/blob/${audit.auditedCommit}/${file}`;
+  if (!lines) return base;
+  return `${base}#L${lines[0]}${lines[1] !== lines[0] ? `-${lines[1]}` : ""}`;
+}
+
 /** Link to a file at a commit on Bitbucket Cloud, with the line range highlighted. */
 export function bitbucketSourceUrl(
   audit: Pick<Audit, "repo" | "auditedCommit">,
@@ -117,9 +138,7 @@ export function issueDescription(
         text(locations.length === 1 ? "Location: " : "Locations: ", [{ type: "strong" }]),
         ...locations.flatMap((loc, i) => [
           ...(i > 0 ? [text(", ")] : []),
-          text(locationLabel(loc), [
-            { type: "link", attrs: { href: bitbucketSourceUrl(audit, loc) } },
-          ]),
+          text(locationLabel(loc), [{ type: "link", attrs: { href: sourceUrl(audit, loc) } }]),
         ]),
         text(` at audited commit ${audit.auditedCommit.slice(0, 7)}`),
       ]),

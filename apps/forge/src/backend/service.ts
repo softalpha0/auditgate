@@ -20,7 +20,7 @@ import { computeDrift, parseChangedFiles } from "@auditgate/drift";
 import { evaluateGate } from "@auditgate/gate";
 import {
   MAX_BUILD_CONTRACTS,
-  bitbucketSourceUrl,
+  sourceUrl,
   contentHash,
   createIssueBody,
   isReviewedCommit,
@@ -100,6 +100,8 @@ export interface Caller {
 
 const SHA = /^[0-9a-f]{40}$/;
 const BITBUCKET_ID = /^[A-Za-z0-9_.-]{1,62}$/;
+/** A Bitbucket workspace, a GitHub owner, or a GitLab group with subgroups (acme/contracts). */
+const WORKSPACE = /^[A-Za-z0-9_.-]{1,62}(\/[A-Za-z0-9_.-]{1,62}){0,4}$/;
 const BULK_LIMIT = 50;
 const UPDATE_CONCURRENCY = 5;
 const SOURCE_NAMES: Record<Finding["source"], string> = {
@@ -147,8 +149,12 @@ function validateAuditInput(input: CreateAuditInput): void {
   if (!input.name?.trim()) problems.push("Give the audit a name.");
   if (input.name?.length > 120) problems.push("Keep the audit name under 120 characters.");
   if (!input.auditor?.trim()) problems.push('Say who did the audit, or write "Internal".');
-  if (!BITBUCKET_ID.test(input.workspace?.trim() ?? ""))
-    problems.push("Enter the Bitbucket workspace ID, for example auditgate-demo.");
+  if (!WORKSPACE.test(input.workspace?.trim() ?? ""))
+    problems.push(
+      "Enter the Bitbucket workspace, GitHub owner or GitLab group, for example auditgate-demo.",
+    );
+  if (input.host !== undefined && !["bitbucket", "github", "gitlab"].includes(input.host))
+    problems.push("Pick Bitbucket, GitHub or GitLab as the code host.");
   if (!BITBUCKET_ID.test(input.repoSlug?.trim() ?? ""))
     problems.push("Enter the repository slug, for example vault-v2.");
   if (!SHA.test(input.auditedCommit?.trim().toLowerCase() ?? "")) {
@@ -201,7 +207,11 @@ export async function createAudit(
     id,
     name: input.name.trim(),
     auditor: input.auditor.trim(),
-    repo: { workspace: input.workspace.trim(), slug: input.repoSlug.trim() },
+    repo: {
+      workspace: input.workspace.trim(),
+      slug: input.repoSlug.trim(),
+      ...(input.host === "github" || input.host === "gitlab" ? { host: input.host } : {}),
+    },
     auditedCommit: input.auditedCommit.trim().toLowerCase(),
     auditedFiles: [...new Set(scope)],
     createdAt: now,
@@ -527,10 +537,7 @@ function rowFor(audit: StoredAudit, f: StoredFinding): FindingRow {
   if (f.lines) row.lines = f.lines;
   if (f.jiraKey) row.jiraKey = f.jiraKey;
   if (f.file)
-    row.sourceUrl = bitbucketSourceUrl(
-      audit,
-      f.lines ? { file: f.file, lines: f.lines } : { file: f.file },
-    );
+    row.sourceUrl = sourceUrl(audit, f.lines ? { file: f.file, lines: f.lines } : { file: f.file });
   const last = f.history[f.history.length - 1];
   if (last) row.lastChange = last.at;
   return row;
@@ -765,7 +772,7 @@ function panelView(audit: StoredAudit, finding: StoredFinding): PanelView {
       source: SOURCE_NAMES[finding.source],
       locations: locations.map((loc) => ({
         label: locationLabel(loc),
-        url: bitbucketSourceUrl(audit, loc),
+        url: sourceUrl(audit, loc),
       })),
       history: finding.history,
     },
