@@ -27,9 +27,18 @@ modules:
       resolver:
         function: settings-resolver
 
+  # Once a day: re-check the deployed contracts an admin watches on the settings page, and open a
+  # Jira issue when one isn't the audited build. Uses the hosts listed below, nothing new.
+  scheduledTrigger:
+    - key: auditgate-deploy-watch
+      function: deploy-watch
+      interval: day
+
   function:
     - key: merge-check
       handler: index.mergeCheck
+    - key: deploy-watch
+      handler: index.deployWatch
     - key: settings-resolver
       handler: index.settingsHandler
 
@@ -45,13 +54,14 @@ permissions:
   external:
     fetch:
       backend:
-        # Jira Cloud REST API, read-only, with the API token a repository admin saves.
+        # Jira Cloud REST API, with the API token a repository admin saves. Reads findings; writes
+        # only when the admin turns on recording drift or watches a deployed address.
         # inScopeEUD: finding data from the customer's Jira is end-user data.
         - address: api.atlassian.com
           inScopeEUD: true
         # Public JSON-RPC hosts for "Check a deployed contract" on the settings page: one
-        # eth_getCode call per check, started by a repository admin. The request carries only the
-        # contract address. Keep this list in sync with NETWORKS in src/shared/contract.ts.
+        # eth_getCode call per check, started by a repository admin, and one a day for each address
+        # the admin watches. The request carries only the contract address. Keep this list in sync with NETWORKS in src/shared/contract.ts.
         - address: ethereum-rpc.publicnode.com
           inScopeEUD: true
         - address: ethereum-sepolia-rpc.publicnode.com

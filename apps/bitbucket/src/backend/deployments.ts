@@ -30,23 +30,31 @@ export interface DeploymentDeps extends Pick<SettingsDeps, "load" | "jira"> {
 
 const ADDRESS = /^0x[0-9a-f]{40}$/i;
 
-async function connectedConfig(deps: DeploymentDeps, where: Where): Promise<JiraConfig> {
+export async function connectedConfig(deps: DeploymentDeps, where: Where): Promise<JiraConfig> {
   const config = await deps.load(where.repoUuid);
   if (!config) throw new SettingsError("Connect this repository to Jira first.");
   return config;
 }
 
+/** An audited build, with one of its finding issues: new issues go in that issue's project. */
+export interface SignedBuild extends AuditedBuild {
+  issueKey: string;
+}
+
 /** The audited builds of the repository's audits, from issues whose signature checks out. */
-async function signedBuilds(deps: DeploymentDeps, where: Where): Promise<AuditedBuild[]> {
-  const config = await connectedConfig(deps, where);
+export async function signedBuilds(
+  deps: Pick<DeploymentDeps, "jira">,
+  config: JiraConfig,
+  repo: string,
+): Promise<SignedBuild[]> {
   let issues;
   try {
-    issues = await deps.jira.findingsForRepo(config, where.repo);
+    issues = await deps.jira.findingsForRepo(config, repo);
   } catch (error) {
     if (error instanceof CheckError) throw new SettingsError(error.message);
     throw error;
   }
-  const builds = new Map<string, AuditedBuild & { signedAt: string }>();
+  const builds = new Map<string, SignedBuild>();
   for (const issue of issues) {
     const property = issue.property as IssueProperty;
     if (!verifyProperty(property, config.signingSecret)) continue;
@@ -55,17 +63,47 @@ async function signedBuilds(deps: DeploymentDeps, where: Where): Promise<Audited
     builds.set(audit.id, {
       auditId: audit.id,
       auditName: audit.name,
-      signedAt: audit.createdAt,
       contracts: audit.build,
+      issueKey: issue.key,
     });
   }
-  return [...builds.values()]
-    .sort((a, b) => a.auditName.localeCompare(b.auditName))
-    .map(({ auditId, auditName, contracts }) => ({ auditId, auditName, contracts }));
+  return [...builds.values()].sort((a, b) => a.auditName.localeCompare(b.auditName));
 }
 
 export async function listBuilds(deps: DeploymentDeps, where: Where): Promise<AuditedBuild[]> {
-  return signedBuilds(deps, where);
+  const builds = await signedBuilds(deps, await connectedConfig(deps, where), where.repo);
+  return builds.map(({ auditId, auditName, contracts }) => ({ auditId, auditName, contracts }));
+}
+
+type Network = (typeof NETWORKS)[number];
+
+/** Checks the network and address an admin typed. Throws SettingsError with what to fix. */
+export function parseTarget(input: Pick<CheckAddressInput, "network" | "address">): {
+  network: Network;
+  address: string;
+} {
+  const network = NETWORKS.find((n) => n.id === input.network);
+  if (!network) throw new SettingsError("Pick a network from the list.");
+  const address = String(input.address ?? "").trim();
+  if (!ADDRESS.test(address)) {
+    throw new SettingsError("Enter the contract address: 0x and 40 characters, 0-9 and a-f.");
+  }
+  return { network, address };
+}
+
+/** The contract's fingerprint in a signed build, or a SettingsError saying it isn't there. */
+export function findContract(
+  builds: SignedBuild[],
+  input: Pick<CheckAddressInput, "auditId" | "contract">,
+): { build: SignedBuild; fp: ContractFingerprint } {
+  const build = builds.find((b) => b.auditId === input.auditId);
+  const fp = build?.contracts.find((c) => c.name === input.contract);
+  if (!build || !fp) {
+    throw new SettingsError(
+      `${input.contract || "That contract"} isn't in a signed audited build for this repository. In Jira, add it to the audit's build, then reload this page.`,
+    );
+  }
+  return { build, fp };
 }
 
 export async function checkAddress(
@@ -73,26 +111,22 @@ export async function checkAddress(
   where: Where,
   input: CheckAddressInput,
 ): Promise<DeploymentCheck> {
-  const network = NETWORKS.find((n) => n.id === input.network);
-  if (!network) throw new SettingsError("Pick a network from the list.");
-  const address = String(input.address ?? "").trim();
-  if (!ADDRESS.test(address)) {
-    throw new SettingsError("Enter the contract address: 0x and 40 characters, 0-9 and a-f.");
-  }
+  const { network, address } = parseTarget(input);
+  const builds = await signedBuilds(deps, await connectedConfig(deps, where), where.repo);
+  const { fp } = findContract(builds, input);
+  return compareAt(deps.rpc, network, address, fp);
+}
 
-  const build = (await signedBuilds(deps, where)).find((b) => b.auditId === input.auditId);
-  const fp: ContractFingerprint | undefined = build?.contracts.find(
-    (c) => c.name === input.contract,
-  );
-  if (!fp) {
-    throw new SettingsError(
-      `${input.contract || "That contract"} isn't in a signed audited build for this repository. In Jira, add it to the audit's build, then reload this page.`,
-    );
-  }
-
+/** Reads the code at the address and compares it with the fingerprint. */
+export async function compareAt(
+  rpc: Rpc,
+  network: Network,
+  address: string,
+  fp: ContractFingerprint,
+): Promise<DeploymentCheck> {
   let result: string;
   try {
-    result = await deps.rpc.getCode(network.host, address);
+    result = await rpc.getCode(network.host, address);
   } catch (error) {
     if (error instanceof CheckError) throw new SettingsError(error.message);
     throw error;

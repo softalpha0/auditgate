@@ -7,6 +7,7 @@ import type {
   SaveSettingsInput,
   SaveSettingsResult,
   SettingsStatus,
+  WatchedAddress,
 } from "../shared/contract";
 import { RESOLVERS } from "../shared/contract";
 import { CheckError, runMergeCheck, type MergeCheckEvent } from "./check";
@@ -15,7 +16,9 @@ import {
   deleteConfig,
   forgeBitbucket,
   forgeJira,
+  forgeJiraIssues,
   forgeRpc,
+  forgeWatchStore,
   loadConfig,
   loadWriteBack,
   saveConfig,
@@ -31,6 +34,14 @@ import {
   type SettingsDeps,
   type Where,
 } from "./settings";
+import {
+  addWatch,
+  listWatches,
+  removeWatch,
+  runAllWatches,
+  runWatchesNow,
+  type WatchDeps,
+} from "./watch";
 
 /** bitbucket:mergeCheck entry point. Any error fails the check, with a message saying why. */
 export async function mergeCheck(event: MergeCheckEvent) {
@@ -61,6 +72,19 @@ const settingsDeps: SettingsDeps = {
 };
 
 const deploymentDeps: DeploymentDeps = { load: loadConfig, jira: forgeJira, rpc: forgeRpc };
+const watchDeps: WatchDeps = { ...deploymentDeps, store: forgeWatchStore, issues: forgeJiraIssues };
+
+/** scheduledTrigger entry point: the daily deployment check. */
+export async function deployWatch() {
+  try {
+    const { repos, checked, opened } = await runAllWatches(watchDeps);
+    console.log(
+      `AuditGate daily deployment check: ${checked} address(es) in ${repos} repositories, opened ${opened.length ? opened.join(", ") : "no issues"}.`,
+    );
+  } catch (error) {
+    console.error("AuditGate daily deployment check failed", error);
+  }
+}
 
 function where(ctx: PageContext): Promise<Where> {
   return resolveWhere(ctx, forgeBitbucket);
@@ -98,5 +122,17 @@ export const settingsHandler = new Resolver()
     RESOLVERS.checkAddress,
     ({ payload, context }) =>
       run(async () => checkAddress(deploymentDeps, await where(context), payload)),
+  )
+  .define<void, Result<WatchedAddress[]>>(RESOLVERS.listWatches, ({ context }) =>
+    run(async () => listWatches(watchDeps, await where(context))),
+  )
+  .define<CheckAddressInput, Result<WatchedAddress[]>>(RESOLVERS.addWatch, ({ payload, context }) =>
+    run(async () => addWatch(watchDeps, await where(context), payload)),
+  )
+  .define<{ id: string }, Result<WatchedAddress[]>>(RESOLVERS.removeWatch, ({ payload, context }) =>
+    run(async () => removeWatch(watchDeps, await where(context), String(payload?.id ?? ""))),
+  )
+  .define<void, Result<WatchedAddress[]>>(RESOLVERS.runWatches, ({ context }) =>
+    run(async () => runWatchesNow(watchDeps, await where(context))),
   )
   .getDefinitions();

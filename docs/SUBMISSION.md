@@ -44,12 +44,13 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 9. **Who can unblock this.** For a blocked release, the audit page lists each blocking finding's Jira assignee and the teams that person belongs to in Teamwork Graph, grouped by team, so a release manager knows whom to ask. The release-readiness action returns the same owners to the Rovo agent and MCP clients.
 
 10. **Who changed it.** When the merge check blocks on drift, it names who last changed each audited file and in which commit, for up to three files, so the reviewer knows whom to ask.
-11. **Check a deployment.** A project admin adds the audited build from Foundry's `out/` folder. Anyone on the project can paste `cast code` output on the audit page; in the Bitbucket app a repository admin enters a network and an address instead. AuditGate says whether the deployed code is the audited build. It ignores values set in the constructor and compiler metadata, and recognises minimal proxies.
+11. **Check a deployment.** A project admin adds the audited build: Foundry's `out/` files, or Hardhat's build-info file, which lists every contract and where its immutables sit. Anyone on the project can paste `cast code` output on the audit page; in the Bitbucket app a repository admin enters a network and an address instead. AuditGate says whether the deployed code is the audited build. It ignores values set in the constructor and compiler metadata, and recognises minimal proxies.
+12. **Check it every day.** In the Bitbucket app, a repository admin saves the address. Once a day a Forge scheduled trigger reads the code again. When it isn't the audited build, AuditGate opens one Jira issue in the audit's project, with the address, the audit and the result, and opens no other until the code matches again. Then it comments on that issue.
 
 ## How we built it
 
 - **Two Forge apps**, because one Forge app can't span Jira and Bitbucket. The Jira app uses `jira:projectPage`, `jira:issuePanel`, `jira:entityProperty`, a queue `consumer`, `rovo:agent`, `action` and `rovo:mcp`. The Bitbucket app uses `bitbucket:mergeCheck` and `bitbucket:repoSettingsMenuPage`.
-- **Shared logic in plain TypeScript packages:** report parsers, drift, the gate, and the Jira mapping. Both apps run the same gate code, so "Check a change" in Jira and the merge check in Bitbucket always agree. 261 tests, run against real Slither and Aderyn output from a demo Foundry repo with 11 planted bugs. Five exploit tests prove the worst of them, including C-01 and H-01.
+- **Shared logic in plain TypeScript packages:** report parsers, drift, the gate, and the Jira mapping. Both apps run the same gate code, so "Check a change" in Jira and the merge check in Bitbucket always agree. 274 tests, run against real Slither and Aderyn output from a demo Foundry repo with 11 planted bugs. Five exploit tests prove the worst of them, including C-01 and H-01.
 - **Imports run on a Forge queue.** Up to 50 issues per bulk call, ordered by severity so C-01 gets the first issue number. Retries are safe: before creating anything, the job adopts issues Jira already created.
 - **Signed finding data.** The Bitbucket app can only read Jira, not the Jira app's storage, so each issue carries its finding as an indexed issue property. Anyone who can edit an issue can edit its properties, so the Jira app signs each one with HMAC-SHA256. The merge check fails if any signature doesn't match. Editing an issue property by hand can't open the gate.
 - **Least access.** The Jira app has no egress and qualifies for Runs on Atlassian. The Bitbucket app calls one host, `api.atlassian.com`, with a scoped API token that only needs `read:jira-work`. It writes to Jira only if an admin turns on recording drift, and then only a signed `auditgate-drift` property that the issue panel shows and JQL can search.
@@ -69,7 +70,7 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 - The gate sits where teams already work. Nobody has to open a new tool or remember to ask a chat window before merging.
 - A tamper-evident link between two Forge apps, without giving the Bitbucket app write access to anything.
 - The Rovo agent and the MCP tools, tested live on a fresh Codegeist development site, with the Jira app flagged as eligible for Runs on Atlassian.
-- 261 automated tests, and CI that builds both Forge apps with the Forge CLI's own tooling.
+- 274 automated tests, and CI that builds both Forge apps with the Forge CLI's own tooling.
 
 ## What we learned
 
@@ -80,12 +81,12 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 ## What's next
 
 - GitHub and GitLab support.
-- A scheduled deployment check that opens a Jira issue when the code at a saved address stops matching the audited build.
-- Hardhat artifacts next to Foundry ones.
+- Checking contracts behind upgradeable (EIP-1967) proxies, not only minimal proxies.
+- Linking the deployment issue to the findings in the contract that changed.
 
 ## How it meets the main technology requirement
 
-AuditGate is built entirely on Forge. The Jira app adds a project page (`jira:projectPage`), an issue panel (`jira:issuePanel`), searchable finding data (`jira:entityProperty`), a background import queue (`consumer`), a Rovo agent with four actions (`rovo:agent`, `action`), the same actions as MCP tools (`rovo:mcp`), and Teamwork Graph reads that show which teams own the findings blocking a release. The Bitbucket app adds a custom merge check (`bitbucket:mergeCheck`) and a repository settings page (`bitbucket:repoSettingsMenuPage`). Both use UI Kit and Forge storage.
+AuditGate is built entirely on Forge. The Jira app adds a project page (`jira:projectPage`), an issue panel (`jira:issuePanel`), searchable finding data (`jira:entityProperty`), a background import queue (`consumer`), a Rovo agent with four actions (`rovo:agent`, `action`), the same actions as MCP tools (`rovo:mcp`), and Teamwork Graph reads that show which teams own the findings blocking a release. The Bitbucket app adds a custom merge check (`bitbucket:mergeCheck`), a repository settings page (`bitbucket:repoSettingsMenuPage`) and a daily deployment check (`scheduledTrigger`). Both use UI Kit and Forge storage.
 
 ## Bonus prize write-ups
 

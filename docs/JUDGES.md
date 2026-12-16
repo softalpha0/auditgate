@@ -58,7 +58,11 @@ This shows what the release gate would say about a pull request, without setting
 3. Pick **TokenVault** and paste the contents of `deployedBytecode.object` from `TokenVault.json`. Click **Check**: "This is the audited build".
 4. Paste `deployedBytecode.object` from `TokenVault.changed.json` (the H-03 fix) instead: "This is not the audited build", with the first differing byte.
 
+**Hardhat.** Add `packages/bytecode/test/fixtures/hardhat/build-info.json` instead. The page lists PriceOracle, RewardsDistributor and TokenVault, ticked. Pick TokenVault and paste `output.contracts["contracts/TokenVault.sol"].TokenVault.evm.deployedBytecode.object` from that file, with `0x` in front: "This is the audited build", 2,375 bytes, 6 immutables not compared.
+
 In the Bitbucket app, **Repository settings** > **AuditGate** has **Check a deployed contract**: pick a contract, a network and an address, and AuditGate reads the code from a public RPC node.
+
+**Daily check.** After a check, click **Check this address every day**, then **Check these addresses now** to run the daily job at once. With TokenVault, Base and `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` (USDC, so it can't match), AuditGate opened KAN-23, "Deployed TokenVault is not the audited build (Base)". Running it again opens no second issue.
 
 ## 5. Re-import
 

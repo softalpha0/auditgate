@@ -1,9 +1,10 @@
 import api, { assumeTrustedRoute, route } from "@forge/api";
-import { kvs } from "@forge/kvs";
+import { kvs, WhereConditions } from "@forge/kvs";
 import type { BitbucketDiffstatEntry } from "@auditgate/drift";
 import { DRIFT_PROPERTY_KEY, ISSUE_PROPERTY_KEY } from "@auditgate/jira";
 import { NETWORKS } from "../shared/contract";
 import type { Rpc } from "./deployments";
+import type { JiraIssues, WatchRecord, WatchStore } from "./watch";
 import {
   CheckError,
   NotFound,
@@ -19,6 +20,8 @@ import {
 
 const configKey = (repoUuid: string) => `jira-config:${repoUuid}`;
 const writeBackKey = (repoUuid: string) => `write-back:${repoUuid}`;
+const WATCH_PREFIX = "watch:";
+const watchKey = (repoUuid: string) => `${WATCH_PREFIX}${repoUuid}`;
 
 export async function loadWriteBack(repoUuid: string): Promise<WriteBackStatus | undefined> {
   return kvs.get<WriteBackStatus>(writeBackKey(repoUuid));
@@ -39,7 +42,29 @@ export async function saveConfig(repoUuid: string, config: JiraConfig): Promise<
 export async function deleteConfig(repoUuid: string): Promise<void> {
   await kvs.deleteSecret(configKey(repoUuid));
   await kvs.delete(writeBackKey(repoUuid));
+  await kvs.delete(watchKey(repoUuid));
 }
+
+export const forgeWatchStore: WatchStore = {
+  load: (repoUuid) => kvs.get<WatchRecord>(watchKey(repoUuid)),
+  save: (repoUuid, record) => kvs.set(watchKey(repoUuid), record),
+  async all() {
+    const out: { repoUuid: string; record: WatchRecord }[] = [];
+    let cursor: string | undefined;
+    do {
+      let query = kvs.query().where("key", WhereConditions.beginsWith(WATCH_PREFIX)).limit(100);
+      if (cursor) query = query.cursor(cursor);
+      const page = await query.getMany<WatchRecord>();
+      for (const r of page.results) {
+        if (r.value.watches?.length) {
+          out.push({ repoUuid: r.key.slice(WATCH_PREFIX.length), record: r.value });
+        }
+      }
+      cursor = page.nextCursor;
+    } while (cursor);
+    return out;
+  },
+};
 
 async function bitbucketJson<T>(path: ReturnType<typeof route>, what: string): Promise<T> {
   const res = await api.asApp().requestBitbucket(path, { headers: { Accept: "application/json" } });
@@ -219,5 +244,108 @@ export const forgeJira: Jira = {
     }
     if (!res.ok)
       throw new CheckError(`Jira didn't save the drift on ${issueKey} (HTTP ${res.status}).`);
+  },
+};
+
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
+
+/** Plain text as Atlassian Document Format: one paragraph per item. */
+function adf(paragraphs: string[]) {
+  return {
+    type: "doc",
+    version: 1,
+    content: paragraphs.map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })),
+  };
+}
+
+/** Jira's own reason for a 400, e.g. a field the project requires. */
+async function jiraReason(res: { json(): Promise<unknown> }): Promise<string> {
+  try {
+    const body = (await res.json()) as {
+      errorMessages?: string[];
+      errors?: Record<string, string>;
+    };
+    return [...(body.errorMessages ?? []), ...Object.values(body.errors ?? {})].join(" ");
+  } catch {
+    return "";
+  }
+}
+
+function writeRefused(status: number): CheckError | undefined {
+  if (status === 401 || status === 403) {
+    return new CheckError(
+      "Jira didn't let the saved API token create issues. Give it the write:jira-work scope.",
+    );
+  }
+  return undefined;
+}
+
+export const forgeJiraIssues: JiraIssues = {
+  async openIssueLike(config, likeKey, issue) {
+    if (!ISSUE_KEY.test(likeKey)) throw new CheckError(`"${likeKey}" isn't a Jira issue key.`);
+    const like = await api.fetch(
+      `${jiraBase(config)}/rest/api/3/issue/${likeKey}?fields=project,issuetype`,
+      { headers: { Authorization: basicAuth(config), Accept: "application/json" } },
+    );
+    if (!like.ok) {
+      throw (
+        writeRefused(like.status) ??
+        new CheckError(`Jira didn't return ${likeKey} (HTTP ${like.status}).`)
+      );
+    }
+    const fields = (
+      (await like.json()) as {
+        fields?: { project?: { id?: string }; issuetype?: { id?: string } };
+      }
+    ).fields;
+    if (!fields?.project?.id || !fields.issuetype?.id) {
+      throw new CheckError(`Jira didn't say which project ${likeKey} is in.`);
+    }
+    const res = await api.fetch(`${jiraBase(config)}/rest/api/3/issue`, {
+      method: "POST",
+      headers: {
+        Authorization: basicAuth(config),
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        fields: {
+          project: { id: fields.project.id },
+          issuetype: { id: fields.issuetype.id },
+          summary: issue.summary.slice(0, 250),
+          description: adf(issue.paragraphs),
+        },
+      }),
+    });
+    if (!res.ok) {
+      throw (
+        writeRefused(res.status) ??
+        new CheckError(
+          `Jira didn't create the issue (HTTP ${res.status}). ${await jiraReason(res)}`.trim(),
+        )
+      );
+    }
+    const key = ((await res.json()) as { key?: string }).key;
+    if (!key || !ISSUE_KEY.test(key)) throw new CheckError("Jira didn't return the new issue key.");
+    return key;
+  },
+
+  async comment(config, issueKey, text) {
+    if (!ISSUE_KEY.test(issueKey)) throw new CheckError(`"${issueKey}" isn't a Jira issue key.`);
+    const res = await api.fetch(`${jiraBase(config)}/rest/api/3/issue/${issueKey}/comment`, {
+      method: "POST",
+      headers: {
+        Authorization: basicAuth(config),
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ body: adf([text]) }),
+    });
+    if (!res.ok) {
+      throw (
+        writeRefused(res.status) ??
+        new CheckError(`Jira didn't save the comment (HTTP ${res.status}).`)
+      );
+    }
   },
 };

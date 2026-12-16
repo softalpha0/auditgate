@@ -25,8 +25,9 @@ import type {
   SaveSettingsInput,
   SaveSettingsResult,
   SettingsStatus,
+  WatchedAddress,
 } from "../shared/contract";
-import { NETWORKS, RESOLVERS } from "../shared/contract";
+import { MAX_WATCHES, NETWORKS, RESOLVERS } from "../shared/contract";
 import { call } from "./api";
 
 const card = xcss({
@@ -66,7 +67,80 @@ const VERDICT_APPEARANCE: Record<
 
 type Option = { label: string; value: string };
 
-/** Compares a deployed contract with the audited build signed in Jira. Nothing is saved. */
+const networkName = (id: string) => NETWORKS.find((n) => n.id === id)?.name ?? id;
+const when = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+
+/** The addresses the daily check reads, with how each one stood at the last check. */
+const WatchList = ({
+  watches,
+  onChange,
+}: {
+  watches: WatchedAddress[];
+  onChange: (w: WatchedAddress[]) => void;
+}) => {
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const runNow = async () => {
+    setRunning(true);
+    setError(undefined);
+    const r = await call<WatchedAddress[]>(RESOLVERS.runWatches);
+    setRunning(false);
+    if (r.ok) onChange(r.data);
+    else setError(r.error);
+  };
+  const remove = async (id: string) => {
+    setError(undefined);
+    const r = await call<WatchedAddress[]>(RESOLVERS.removeWatch, { id });
+    if (r.ok) onChange(r.data);
+    else setError(r.error);
+  };
+
+  return (
+    <Stack space="space.100">
+      <Heading as="h4" size="xsmall">
+        Checked every day
+      </Heading>
+      <Text>
+        Once a day, AuditGate reads the code at each address below. When it isn't the audited build,
+        AuditGate opens a Jira issue in the project with the audit's findings, and no other one
+        until the code matches again. The API token saved above needs the write:jira-work scope.
+      </Text>
+      {watches.map((w) => {
+        const verdict = w.last?.verdict;
+        return (
+          <SectionMessage
+            key={w.id}
+            appearance={!verdict || verdict === "error" ? "warning" : VERDICT_APPEARANCE[verdict]}
+            title={`${w.contract} on ${networkName(w.network)}`}
+          >
+            <Code>{w.address}</Code>
+            {w.last ? (
+              <Text>
+                {`${when(w.last.at)}: ${verdict === "error" ? "couldn't check. " : ""}${w.last.message}`}
+              </Text>
+            ) : null}
+            {w.issueKey ? <Text>{`Open Jira issue: ${w.issueKey}.`}</Text> : null}
+            {w.last?.jiraError ? <Text>{w.last.jiraError}</Text> : null}
+            <Inline>
+              <Button appearance="subtle" onClick={() => void remove(w.id)}>
+                Stop checking
+              </Button>
+            </Inline>
+          </SectionMessage>
+        );
+      })}
+      <Inline>
+        <LoadingButton isLoading={running} onClick={runNow}>
+          Check these addresses now
+        </LoadingButton>
+      </Inline>
+      {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+    </Stack>
+  );
+};
+
+/** Compares a deployed contract with the audited build signed in Jira. */
 const DeployedContracts = () => {
   const [builds, setBuilds] = useState<AuditedBuild[]>();
   const [loadError, setLoadError] = useState<string>();
@@ -76,11 +150,17 @@ const DeployedContracts = () => {
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<DeploymentCheck>();
   const [error, setError] = useState<string>();
+  const [watches, setWatches] = useState<WatchedAddress[]>([]);
+  const [watching, setWatching] = useState(false);
+  const [watchError, setWatchError] = useState<string>();
 
   useEffect(() => {
     void call<AuditedBuild[]>(RESOLVERS.listBuilds).then((r) =>
       r.ok ? setBuilds(r.data) : setLoadError(r.error),
     );
+    void call<WatchedAddress[]>(RESOLVERS.listWatches).then((r) => {
+      if (r.ok) setWatches(r.data);
+    });
   }, []);
 
   const targets: Option[] = (builds ?? []).flatMap((b) =>
@@ -92,17 +172,26 @@ const DeployedContracts = () => {
   const selected = targets.find((t) => t.value === target) ?? targets[0];
   const networks: Option[] = NETWORKS.map((n) => ({ label: n.name, value: n.id }));
 
+  const watch = async () => {
+    setWatching(true);
+    setWatchError(undefined);
+    const r = await call<WatchedAddress[]>(RESOLVERS.addWatch, checkInput());
+    setWatching(false);
+    if (r.ok) setWatches(r.data);
+    else setWatchError(r.error);
+  };
+
+  const checkInput = () => {
+    const [auditId, contract] = JSON.parse(selected?.value ?? "[]") as [string, string];
+    return { auditId, contract, network, address };
+  };
+
   const check = async () => {
     if (!selected) return;
-    const [auditId, contract] = JSON.parse(selected.value) as [string, string];
     setChecking(true);
     setError(undefined);
-    const r = await call<DeploymentCheck>(RESOLVERS.checkAddress, {
-      auditId,
-      contract,
-      network,
-      address,
-    });
+    setWatchError(undefined);
+    const r = await call<DeploymentCheck>(RESOLVERS.checkAddress, checkInput());
     setChecking(false);
     if (r.ok) setResult(r.data);
     else {
@@ -120,14 +209,15 @@ const DeployedContracts = () => {
         <Text>
           Compares the code at an address with the audited build signed in Jira. AuditGate reads the
           code from a public RPC node with one eth_getCode call. Values set in the constructor
-          (immutables) are not compared. Nothing is saved.
+          (immutables) are not compared. A check saves nothing unless you add the address to the
+          daily check.
         </Text>
         {loadError ? <ErrorMessage>{loadError}</ErrorMessage> : null}
         {!builds && !loadError ? <Spinner label="Loading the audited build" /> : null}
         {builds && !targets.length ? (
           <Text color="color.text.subtlest">
-            No audited build yet. In Jira, open the audit and add the Foundry artifacts under Check
-            a deployment. Then reload this page.
+            No audited build yet. In Jira, open the audit and add the build (Foundry artifacts or
+            Hardhat's build-info file) under Check a deployment. Then reload this page.
           </Text>
         ) : null}
         {targets.length ? (
@@ -187,8 +277,21 @@ const DeployedContracts = () => {
                 <Text>{result.message}</Text>
               </SectionMessage>
             ) : null}
+            {result && result.verdict !== "proxy" ? (
+              <Inline>
+                <LoadingButton
+                  isLoading={watching}
+                  isDisabled={watches.length >= MAX_WATCHES}
+                  onClick={watch}
+                >
+                  Check this address every day
+                </LoadingButton>
+              </Inline>
+            ) : null}
+            {watchError ? <ErrorMessage>{watchError}</ErrorMessage> : null}
           </Stack>
         ) : null}
+        {watches.length ? <WatchList watches={watches} onChange={setWatches} /> : null}
       </Stack>
     </Box>
   );

@@ -3,6 +3,7 @@ import ForgeReconciler, {
   Badge,
   Box,
   Button,
+  Checkbox,
   Code,
   DynamicTable,
   ErrorMessage,
@@ -39,7 +40,7 @@ import type {
 } from "../shared/contract";
 import { RESOLVERS } from "../shared/contract";
 import { call } from "./api";
-import { reduceArtifact, type PickedArtifact } from "./artifact";
+import { readArtifactFile, type PickedContract, type PickedFile } from "./artifact";
 import { SeverityLozenge, StatusLozenge, formatDate, plural, shortSha } from "./labels";
 
 type View =
@@ -715,7 +716,8 @@ const DeploymentCard = ({
   build: BuildView;
   onChanged: () => void;
 }) => {
-  const [picked, setPicked] = useState<PickedArtifact[]>([]);
+  const [picked, setPicked] = useState<PickedFile[]>([]);
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const [removing, setRemoving] = useState<string>();
@@ -725,7 +727,9 @@ const DeploymentCard = ({
   const [result, setResult] = useState<DeploymentCheck>();
   const [checkError, setCheckError] = useState<string>();
 
-  const ready = picked.filter((p): p is Extract<PickedArtifact, { ok: true }> => p.ok);
+  const found: PickedContract[] = picked.flatMap((p) => (p.ok ? p.contracts : []));
+  const ready = found.filter((c) => chosen[c.key] ?? c.suggested);
+  const tooMany = ready.length > 10;
   const selected = contract ?? build.contracts[0]?.name;
 
   const save = async () => {
@@ -738,6 +742,7 @@ const DeploymentCard = ({
     setSaving(false);
     if (!r.ok) return setSaveError(r.error);
     setPicked([]);
+    setChosen({});
     onChanged();
   };
 
@@ -826,19 +831,39 @@ const DeploymentCard = ({
           </Stack>
         ) : (
           <Text color="color.text.subtlest">
-            No audited build yet. A project admin adds the contracts from Foundry&apos;s out/ folder
-            below.
+            No audited build yet. A project admin adds it below, from Foundry&apos;s out/ folder or
+            Hardhat&apos;s build-info file.
           </Text>
         )}
 
         <Stack space="space.100">
           <FilePicker
-            label="Add Foundry artifacts (project admins)"
-            description="The per-contract JSON files from the audited commit, such as out/TokenVault.sol/TokenVault.json. Up to 10 at a time. Only the runtime code is sent."
-            onChange={(files) =>
-              setPicked((files || []).map((f) => reduceArtifact(f.name, f.data)))
-            }
+            label="Add the audited build (project admins)"
+            description="Foundry: the per-contract files from out/, such as out/TokenVault.sol/TokenVault.json. Hardhat: the build-info file from artifacts/build-info/. Build them at the audited commit. Only the runtime code is sent."
+            onChange={(files) => {
+              setPicked((files || []).map((f) => readArtifactFile(f.name, f.data)));
+              setChosen({});
+            }}
           />
+          {found.length ? (
+            <Stack space="space.050">
+              <Text size="small" color="color.text.subtlest">
+                Tick the contracts you deploy, up to 10. Dependencies, tests and mocks start
+                unticked.
+              </Text>
+              {found.map((c) => (
+                <Checkbox
+                  key={c.key}
+                  name={c.key}
+                  label={`${c.name} (${c.file})`}
+                  isChecked={chosen[c.key] ?? c.suggested}
+                  onChange={(e: { target: { checked?: boolean } }) =>
+                    setChosen((m) => ({ ...m, [c.key]: e.target.checked === true }))
+                  }
+                />
+              ))}
+            </Stack>
+          ) : null}
           {picked
             .filter((p) => !p.ok)
             .map((p) => (
@@ -846,9 +871,10 @@ const DeploymentCard = ({
                 key={p.fileName}
               >{`${p.fileName}: ${p.ok ? "" : p.error}`}</ErrorMessage>
             ))}
+          {tooMany ? <ErrorMessage>Tick at most 10 contracts.</ErrorMessage> : null}
           {saveError ? <ErrorMessage>{saveError}</ErrorMessage> : null}
           <Inline>
-            <LoadingButton isLoading={saving} isDisabled={!ready.length} onClick={save}>
+            <LoadingButton isLoading={saving} isDisabled={!ready.length || tooMany} onClick={save}>
               {ready.length
                 ? `Add ${ready.map((p) => p.name).join(", ")}`
                 : "Add to the audited build"}

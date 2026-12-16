@@ -1,1 +1,1 @@
-export { mergeCheck, settingsHandler } from "./backend/handlers";
+export { deployWatch, mergeCheck, settingsHandler } from "./backend/handlers";

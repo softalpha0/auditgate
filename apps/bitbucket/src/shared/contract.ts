@@ -1,4 +1,4 @@
-import type { ContractFingerprint } from "@auditgate/bytecode";
+import type { ContractFingerprint, DeploymentVerdict } from "@auditgate/bytecode";
 
 /** Shapes passed between the settings page and its resolver. */
 
@@ -67,7 +67,35 @@ export interface CheckAddressInput {
   address: string;
 }
 
-export type { DeploymentCheck } from "@auditgate/bytecode";
+/**
+ * An address the daily check watches. When the code there isn't the audited build, AuditGate
+ * opens one Jira issue, and no other until the code matches again.
+ */
+export interface WatchedAddress {
+  /** auditId, contract, network and lowercase address, joined. */
+  id: string;
+  auditId: string;
+  auditName: string;
+  contract: string;
+  network: NetworkId;
+  address: string;
+  addedAt: string;
+  /** The most recent check, daily or "Check watched addresses now". */
+  last?: {
+    at: string;
+    verdict: DeploymentVerdict | "error";
+    message: string;
+    /** Why Jira refused the issue or comment, if it did. */
+    jiraError?: string;
+  };
+  /** The issue opened for the current mismatch. Cleared when the code matches again. */
+  issueKey?: string;
+}
+
+/** At most this many watched addresses per repository: the daily run checks them one by one. */
+export const MAX_WATCHES = 10;
+
+export type { DeploymentCheck, DeploymentVerdict } from "@auditgate/bytecode";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -77,4 +105,8 @@ export const RESOLVERS = {
   disconnect: "disconnect",
   listBuilds: "listBuilds",
   checkAddress: "checkAddress",
+  listWatches: "listWatches",
+  addWatch: "addWatch",
+  removeWatch: "removeWatch",
+  runWatches: "runWatches",
 } as const;
