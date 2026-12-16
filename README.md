@@ -9,6 +9,11 @@ Built on Forge for Atlassian Codegeist 2026, category Apps for Specialized Indus
 
 [Demo video](https://youtu.be/TD2R7ciXr-Q) · [Test steps for judges](docs/JUDGES.md) · [Marketplace listing](https://marketplace.atlassian.com/apps/271859879) · [Demo pull request](https://bitbucket.org/auditgate-demo/vault-v2/pull-requests/1)
 
+| 226 tests passing | 11 planted bugs, 5 exploit tests | Merge check failed on a live pull request, then passed after sign-off | 3 products: Jira, Bitbucket, Rovo |
+| :---------------: | :------------------------------: | :-------------------------------------------------------------------: | :-------------------------------: |
+
+![The AuditGate release gate in Jira: a blocked release with its open Critical and High findings](docs/marketplace/screenshot-1-release-gate.png)
+
 ## The problem
 
 A team pays $20k to $200k for an audit and gets a PDF. Someone copies the findings into tickets by hand and misses a few. The code keeps changing after the audit, so the team can ship code the auditor never read. This is audit drift.
@@ -29,6 +34,8 @@ AuditGate is two Forge apps: one in Jira, one in Bitbucket. Jira holds the findi
 | **Sign off a re-review**     | A project admin signs off at a specific commit. Fixed findings become Verified, and the gate passes for exactly that commit.                                                                  |
 | **Who can unblock this**     | For a blocked release, each blocker's Jira assignee and their teams from Teamwork Graph, grouped by team.                                                                                     |
 | **Rovo agent and MCP tools** | Four read-only actions: release readiness, open findings, one finding, and drift. Available to the AuditGate Rovo agent and as `rovo:mcp` tools for Rovo Studio and outside clients.          |
+
+![The AuditGate merge check failing on a Bitbucket pull request, naming each finding and its Jira issue](docs/marketplace/screenshot-3-merge-check.png)
 
 On the demo pull request, the merge check said:
 
@@ -62,6 +69,19 @@ For the Bitbucket merge check, see [`docs/BITBUCKET.md`](docs/BITBUCKET.md). Ful
 - **Least access.** The Jira app has no egress and is eligible for Runs on Atlassian. The Bitbucket app calls one host, `api.atlassian.com`.
 
 More detail in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## What it refuses
+
+Every row is checked by an automated test.
+
+| Attempt                                               | What AuditGate does                                                               |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Hand-edit a finding's issue property to mark it fixed | The HMAC signature no longer matches, so the merge check fails instead of opening |
+| Change an audited file after a risk was accepted      | The finding becomes Drifted and blocks again                                      |
+| Change an audited file with no re-review              | Blocked, naming the file and the findings in it                                   |
+| Sign off a re-review, then push another commit        | The sign-off covers that exact commit only, so the new commit is checked again    |
+| Re-import the same report                             | Nothing is created twice                                                          |
+| Accept a risk without a reason or an approver         | Refused                                                                           |
 
 ## Forge modules
 

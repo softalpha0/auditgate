@@ -1,6 +1,6 @@
 # Devpost submission
 
-Rewritten 20 Nov 2026 and updated 25 Nov from what runs on softalpha-dev and the auditgate-demo Bitbucket workspace. Every section is ready to paste. Updated 15 Dec with the video, both install links and the Marketplace submission. No placeholders remain. Facts about Nomad come from `RESEARCH.md`.
+Rewritten 20 Nov 2026 and updated 25 Nov from what runs on softalpha-dev and the auditgate-demo Bitbucket workspace. Every section is ready to paste. Updated 15 Dec with the video, both install links and the Marketplace submission, and 16 Dec with Teamwork Graph. No placeholders remain. Facts about Nomad come from `RESEARCH.md`.
 
 ## Project name
 
@@ -13,7 +13,7 @@ Smart contract audit findings become Jira issues, and a Bitbucket merge check bl
 ## Category and bonus prizes
 
 - Category: Apps for Specialized Industries (finance and Web3)
-- Bonus prizes: Best Agents, Best app with Atlassian MCP, Best Marketplace published app
+- Bonus prizes: Best Agents, Best app with Atlassian MCP, Best Marketplace published app, Best Teamwork Graph integration
 
 ## Inspiration
 
@@ -41,11 +41,12 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 
 7. **Rovo agent.** An AuditGate agent with four read-only actions: release readiness, open findings, one finding's details and history, and drift for a list of changed files. It answers only from action results and cites Jira keys.
 8. **MCP tools.** The same four actions are exposed as `rovo:mcp` tools for Rovo Studio agents and outside MCP clients, with an open-source `skill.md` that teaches an agent when to use them.
+9. **Who can unblock this.** For a blocked release, the audit page lists each blocking finding's Jira assignee and the teams that person belongs to in Teamwork Graph, grouped by team, so a release manager knows whom to ask. The release-readiness action returns the same owners to the Rovo agent and MCP clients.
 
 ## How we built it
 
 - **Two Forge apps**, because one Forge app can't span Jira and Bitbucket. The Jira app uses `jira:projectPage`, `jira:issuePanel`, `jira:entityProperty`, a queue `consumer`, `rovo:agent`, `action` and `rovo:mcp`. The Bitbucket app uses `bitbucket:mergeCheck` and `bitbucket:repoSettingsMenuPage`.
-- **Shared logic in plain TypeScript packages:** report parsers, drift, the gate, and the Jira mapping. Both apps run the same gate code, so "Check a change" in Jira and the merge check in Bitbucket always agree. 213 tests, run against real Slither and Aderyn output from a demo Foundry repo with 11 planted bugs, each proved by a test.
+- **Shared logic in plain TypeScript packages:** report parsers, drift, the gate, and the Jira mapping. Both apps run the same gate code, so "Check a change" in Jira and the merge check in Bitbucket always agree. 226 tests, run against real Slither and Aderyn output from a demo Foundry repo with 11 planted bugs. Five exploit tests prove the worst of them, including C-01 and H-01.
 - **Imports run on a Forge queue.** Up to 50 issues per bulk call, ordered by severity so C-01 gets the first issue number. Retries are safe: before creating anything, the job adopts issues Jira already created.
 - **Signed finding data.** The Bitbucket app can only read Jira, not the Jira app's storage, so each issue carries its finding as an indexed issue property. Anyone who can edit an issue can edit its properties, so the Jira app signs each one with HMAC-SHA256. The merge check fails if any signature doesn't match. Editing an issue property by hand can't open the gate.
 - **Least access.** The Jira app has no egress and qualifies for Runs on Atlassian. The Bitbucket app calls one host, `api.atlassian.com`, with a scoped API token that only needs `read:jira-work`. It writes to Jira only if an admin turns on recording drift, and then only a signed `auditgate-drift` property that the issue panel shows and JQL can search.
@@ -65,7 +66,7 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 - The gate sits where teams already work. Nobody has to open a new tool or remember to ask a chat window before merging.
 - A tamper-evident link between two Forge apps, without giving the Bitbucket app write access to anything.
 - The Rovo agent and the MCP tools, tested live on a fresh Codegeist development site, with the Jira app flagged as eligible for Runs on Atlassian.
-- 213 automated tests, and CI that builds both Forge apps with the Forge CLI's own tooling.
+- 226 automated tests, and CI that builds both Forge apps with the Forge CLI's own tooling.
 
 ## What we learned
 
@@ -75,19 +76,21 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 
 ## What's next
 
-- Telling the merge check who owns each blocking finding and who last changed the code, using Teamwork Graph.
+- Showing who last changed each drifted file in the merge check message, next to the Teamwork Graph owners.
 - Comparing deployed bytecode with the audited commit after deployment.
 - GitHub and GitLab support.
 
 ## How it meets the main technology requirement
 
-AuditGate is built entirely on Forge. The Jira app adds a project page (`jira:projectPage`), an issue panel (`jira:issuePanel`), searchable finding data (`jira:entityProperty`), a background import queue (`consumer`), a Rovo agent with four actions (`rovo:agent`, `action`), and the same actions as MCP tools (`rovo:mcp`). The Bitbucket app adds a custom merge check (`bitbucket:mergeCheck`) and a repository settings page (`bitbucket:repoSettingsMenuPage`). Both use UI Kit and Forge storage.
+AuditGate is built entirely on Forge. The Jira app adds a project page (`jira:projectPage`), an issue panel (`jira:issuePanel`), searchable finding data (`jira:entityProperty`), a background import queue (`consumer`), a Rovo agent with four actions (`rovo:agent`, `action`), the same actions as MCP tools (`rovo:mcp`), and Teamwork Graph reads that show which teams own the findings blocking a release. The Bitbucket app adds a custom merge check (`bitbucket:mergeCheck`) and a repository settings page (`bitbucket:repoSettingsMenuPage`). Both use UI Kit and Forge storage.
 
 ## Bonus prize write-ups
 
 **Best Agents.** The app ships a `rovo:agent`, four `action` modules and a `rovo:skill` (`auditgate-release-check`) that tells the agent which action to use and how to read its results. The AuditGate agent answers release questions from live data: "Is the latest release safe to ship?", "Summarize open audit findings by severity", "What changed since the audit?", "Who owns H-03?". Its four actions are read-only, check that the user can browse the project before answering, and return small, plain results. The prompt tells the agent to answer only from action results, to cite Jira keys, and never to call a finding Verified. When a question needs the list of changed files, the agent asks for it and gives the exact `git diff` command. We tested it on a fresh Codegeist development site: asked "Is the latest release safe to ship?", it answered "Not safe to ship: 4 Critical or High findings are open" and linked each blocking finding to its issue. Each action returns the issue's real URL, and the prompt forbids building links, after an early run invented a site address.
 
 **Best app with Atlassian MCP.** The four actions are exposed through `rovo:mcp`, so Rovo Studio agents and outside MCP clients can ask the same questions. The repository includes `skills/auditgate/SKILL.md`, which tells an agent when to call each tool. We connected the tools to Claude as a custom connector (`https://mcp.atlassian.com/forge/<app id>`) on the same development site: `release-readiness`, `check-drift` and `get-finding` all answered from live Jira data. We also used the Atlassian MCP server during the build, to read issue properties and edit metadata on the live site. That is how we found and fixed the priority bug.
+
+**Best Teamwork Graph integration.** AuditGate consumes the Teamwork Graph API to answer the question every blocked release raises: who can unblock this? For each blocking Critical or High finding it takes the Jira assignee, then reads that person's teams with the curated `atlassianUserInTeams` query, batched for up to 10 people in one request. The audit page groups the blockers by team ("payments: C-01, H-03"), and the release-readiness action returns the same owners, so the Rovo agent and MCP clients can answer "Who owns H-03?" with a team, not just a name. It is read-only and runs as the current user (`read:graph:user:atlassian`, `read:graph:team:atlassian`), so people only see teams they are allowed to see. When the graph has no teams for someone, or an admin hasn't granted the scopes yet, the page says so instead of showing an empty list. When someone is in many teams, it lists five, shared teams first, and counts the rest. Tested live on a fresh Codegeist site: asked "Who owns H-03?", the get-finding action answered softalpha, in payments and four other teams, plus 16 more. Release readiness grouped C-01 and H-03 under payments and flagged H-01 and H-02 as unassigned.
 
 **Best Marketplace published app.** The Jira app is submitted to the Atlassian Marketplace as a free Cloud app from the softalpha0 vendor: https://marketplace.atlassian.com/apps/271859879. It was submitted on 15 Dec 2026 and is pending Atlassian's review, which takes about a week. The listed copy is a separate Forge app, so the judges' install link above keeps working.
 
