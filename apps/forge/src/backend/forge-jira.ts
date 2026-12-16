@@ -6,7 +6,7 @@ import {
   type CreateContext,
   type IssueProperty,
 } from "@auditgate/jira";
-import { JiraError, type Jira, type UserJira } from "./ports";
+import { JiraError, type Assignee, type Jira, type UserJira } from "./ports";
 
 type JsonResponse = {
   ok: boolean;
@@ -210,7 +210,12 @@ export const forgeJira: Jira = {
     return found;
   },
   async getAssignees(issueKeys) {
-    const out: Record<string, string | null> = {};
+    const accounts = await forgeJira.getAssigneeAccounts(issueKeys);
+    return Object.fromEntries(Object.entries(accounts).map(([key, a]) => [key, a?.name ?? null]));
+  },
+
+  async getAssigneeAccounts(issueKeys) {
+    const out: Record<string, Assignee | null> = {};
     if (issueKeys.length === 0) return out;
     const res = await api.asApp().requestJira(route`/rest/api/3/search/jql`, {
       method: "POST",
@@ -223,10 +228,17 @@ export const forgeJira: Jira = {
     });
     await expectOk(res, "look up who owns these issues");
     const body = (await res.json()) as {
-      issues?: { key: string; fields?: { assignee?: { displayName?: string } | null } }[];
+      issues?: {
+        key: string;
+        fields?: { assignee?: { accountId?: string; displayName?: string } | null };
+      }[];
     };
-    for (const issue of body.issues ?? [])
-      out[issue.key] = issue.fields?.assignee?.displayName ?? null;
+    for (const issue of body.issues ?? []) {
+      const a = issue.fields?.assignee;
+      out[issue.key] = a?.accountId
+        ? { accountId: a.accountId, name: a.displayName ?? "A Jira user" }
+        : null;
+    }
     return out;
   },
 

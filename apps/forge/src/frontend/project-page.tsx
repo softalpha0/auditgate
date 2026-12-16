@@ -27,6 +27,7 @@ import type {
   AuditDetail,
   AuditSummary,
   BitbucketSetup,
+  BlockerOwners,
   CheckChangeResult,
   CreateAuditInput,
   ImportStatus,
@@ -67,6 +68,74 @@ const GateMessage = ({ gate }: { gate: AuditSummary["gate"] }) => (
     <Text>{gate.message}</Text>
   </SectionMessage>
 );
+
+/**
+ * "Who can unblock this release": each blocking finding's Jira assignee, grouped by the teams
+ * Teamwork Graph has for them. Loads after the audit, so a slow graph never delays the page.
+ */
+const BlockerOwnersCard = ({ auditId }: { auditId: string }) => {
+  const [owners, setOwners] = useState<BlockerOwners>();
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let cancelled = false;
+    call<BlockerOwners>(RESOLVERS.blockerOwners, { auditId }).then((r) => {
+      if (cancelled) return;
+      if (r.ok) setOwners(r.data);
+      else setError(r.error);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [auditId]);
+
+  if (error) return <Text color="color.text.subtlest">Couldn't load owners: {error}</Text>;
+  if (!owners) return <Spinner size="small" label="Finding who owns the blockers" />;
+  if (owners.owners.length === 0) return null;
+
+  return (
+    <Box xcss={card}>
+      <Stack space="space.150">
+        <Heading as="h3" size="small">
+          Who can unblock this release
+        </Heading>
+        {owners.byTeam.length ? (
+          <Stack space="space.050">
+            {owners.byTeam.map((g) => (
+              <Inline key={g.team} space="space.100" alignBlock="center" shouldWrap>
+                <Text weight="semibold">{g.team}</Text>
+                <Text>{g.findings.join(", ")}</Text>
+              </Inline>
+            ))}
+            {owners.otherTeams ? (
+              <Text color="color.text.subtlest">And {plural(owners.otherTeams, "more team")}.</Text>
+            ) : null}
+          </Stack>
+        ) : null}
+        <Stack space="space.050">
+          {owners.owners.map((o) => (
+            <Inline key={o.findingId} space="space.100" alignBlock="center" shouldWrap>
+              <Code>{o.findingId}</Code>
+              <SeverityLozenge severity={o.severity} />
+              {o.jiraKey ? <Link href={`/browse/${o.jiraKey}`}>{o.jiraKey}</Link> : null}
+              <Text>{o.owner ?? "Unassigned"}</Text>
+              {o.teams.length ? (
+                <Text color="color.text.subtlest">
+                  {o.teams.join(", ")}
+                  {o.otherTeams ? `, and ${plural(o.otherTeams, "more team")}` : ""}
+                </Text>
+              ) : null}
+            </Inline>
+          ))}
+        </Stack>
+        <Text size="small" color="color.text.subtlest">
+          Owners are Jira assignees. Teams come from Teamwork Graph.
+          {owners.note ? ` ${owners.note}` : ""}
+        </Text>
+      </Stack>
+    </Box>
+  );
+};
 
 const ImportMessage = ({ status }: { status: ImportStatus }) => {
   if (status.state === "queued" || status.state === "running") {
@@ -717,6 +786,7 @@ const AuditPage = ({ id, back }: { id: string; back: () => void }) => {
 
       <ImportMessage status={summary.import} />
       {!importing ? <GateMessage gate={summary.gate} /> : null}
+      {!importing && !summary.gate.pass ? <BlockerOwnersCard auditId={id} /> : null}
 
       <Inline space="space.300" shouldWrap>
         <Stack space="space.050">

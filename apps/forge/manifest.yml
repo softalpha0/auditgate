@@ -122,9 +122,9 @@ modules:
       function: fn-release-readiness
       actionVerb: GET
       description: >-
-        Says whether a release is safe to ship according to its smart-contract audit: the release gate
-        verdict, the Critical and High findings that block it with their Jira keys, accepted risks, and
-        counts by severity and status.
+        Says whether a release is safe to ship per its smart-contract audit: the gate verdict, blocking
+        Critical and High findings with Jira keys, each blocker's owner and Teamwork Graph teams,
+        accepted risks, and counts.
       inputs:
         projectKey:
           title: Project key
@@ -164,7 +164,7 @@ modules:
       function: fn-get-finding
       actionVerb: GET
       description: >-
-        Details of one audit finding: severity, status, owner (Jira assignee), file and code location,
+        Details of one audit finding: severity, status, owner (Jira assignee) and their teams, file and code location,
         recommendation, whether it blocks the release, and recent status history.
       inputs:
         projectKey:
@@ -255,3 +255,6 @@ permissions:
     - write:jira-work # create and update finding issues, issue properties
     - read:jira-user # user names in the panel history and the approver picker
     - storage:app # audits and findings in Forge KVS
+    # Teamwork Graph, read-only, as the current user: the teams of people who own blocking findings.
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian

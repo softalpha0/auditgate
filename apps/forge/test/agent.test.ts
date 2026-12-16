@@ -199,3 +199,127 @@ describe("check-drift", () => {
     });
   });
 });
+
+describe("who can unblock the release (Teamwork Graph)", () => {
+  it("names each blocker's assignee and groups the blockers by Teamwork Graph team", async () => {
+    const { deps, jira, graph } = await setup();
+    jira.assignees["VAULT-1"] = "Ada Lovelace";
+    jira.assignees["VAULT-2"] = "Ada Lovelace";
+    jira.assignees["VAULT-4"] = "Grace Hopper";
+    graph.teams["user-1"] = ["Payments", "Protocol security"];
+    graph.teams["user-2"] = ["Payments"];
+
+    const answer = await releaseReadiness(deps, { projectKey: "VAULT" });
+    expect(graph.calls).toEqual([["user-1", "user-2"]]);
+    expect(answer.whoCanUnblock).toMatchObject({
+      byFinding: [
+        {
+          id: "C-01",
+          jiraKey: "VAULT-1",
+          owner: "Ada Lovelace",
+          teams: ["Payments", "Protocol security"],
+        },
+        { id: "H-01", jiraKey: "VAULT-2", owner: "Ada Lovelace" },
+        { id: "H-02", jiraKey: "VAULT-3", owner: "Unassigned in Jira" },
+        { id: "H-03", jiraKey: "VAULT-4", owner: "Grace Hopper", teams: ["Payments"] },
+      ],
+      byTeam: [
+        { team: "Payments", findings: ["C-01", "H-01", "H-03"] },
+        { team: "Protocol security", findings: ["C-01", "H-01"] },
+      ],
+      unassigned: ["H-02"],
+    });
+    expect(answer.whoCanUnblock).not.toHaveProperty("note");
+  });
+
+  it("lists at most five teams when one person is in many, and counts the rest", async () => {
+    const { deps, jira, graph } = await setup();
+    jira.assignees["VAULT-1"] = "Ada Lovelace";
+    jira.assignees["VAULT-4"] = "Grace Hopper";
+    const many = Array.from({ length: 21 }, (_, i) => `Team ${String(i + 1).padStart(2, "0")}`);
+    graph.teams["user-1"] = many;
+    graph.teams["user-2"] = ["Team 09"];
+
+    const answer = await releaseReadiness(deps, { projectKey: "VAULT" });
+    const who = answer.whoCanUnblock as {
+      byFinding: { id: string; teams?: string[]; otherTeams?: number }[];
+      byTeam: { team: string; findings: string[] }[];
+      otherTeams?: number;
+    };
+    // The team both owners share comes first; the rest keep Teamwork Graph's order.
+    expect(who.byTeam).toEqual([
+      { team: "Team 09", findings: ["C-01", "H-03"] },
+      { team: "Team 01", findings: ["C-01"] },
+      { team: "Team 02", findings: ["C-01"] },
+      { team: "Team 03", findings: ["C-01"] },
+      { team: "Team 04", findings: ["C-01"] },
+    ]);
+    expect(who.otherTeams).toBe(16);
+    expect(who.byFinding[0]).toMatchObject({
+      id: "C-01",
+      teams: ["Team 09", "Team 01", "Team 02", "Team 03", "Team 04"],
+      otherTeams: 16,
+    });
+    expect(who.byFinding[3]).toMatchObject({ id: "H-03", teams: ["Team 09"] });
+    expect(who.byFinding[3]).not.toHaveProperty("otherTeams");
+  });
+
+  it("still answers, with a reason, when Teamwork Graph can't be read", async () => {
+    const { deps, jira, graph } = await setup();
+    jira.assignees["VAULT-1"] = "Ada Lovelace";
+    graph.problem = "Teamwork Graph returned an error (FEATURE_UNAVAILABLE): not enabled";
+    const answer = await releaseReadiness(deps, { projectKey: "VAULT" });
+    expect(answer.safeToShip).toBe(false);
+    expect(answer.whoCanUnblock).toMatchObject({
+      byFinding: [{ id: "C-01", owner: "Ada Lovelace" }, {}, {}, {}],
+      note: "Teamwork Graph returned an error (FEATURE_UNAVAILABLE): not enabled",
+    });
+  });
+
+  it("explains empty teams, and skips the graph when nobody is assigned", async () => {
+    const { deps, jira, graph } = await setup();
+    let answer = await releaseReadiness(deps, { projectKey: "VAULT" });
+    expect(graph.calls).toEqual([]);
+    expect(answer.whoCanUnblock).toMatchObject({ unassigned: ["C-01", "H-01", "H-02", "H-03"] });
+
+    jira.assignees["VAULT-1"] = "Ada Lovelace";
+    answer = await releaseReadiness(deps, { projectKey: "VAULT" });
+    expect(answer.whoCanUnblock?.note).toMatch(/no teams/);
+  });
+
+  it("adds the owner's teams to a single finding", async () => {
+    const { deps, jira, graph } = await setup();
+    jira.assignees["VAULT-4"] = "Grace Hopper";
+    graph.teams["user-2"] = ["Payments"];
+    const answer = await getFinding(deps, { projectKey: "VAULT", finding: "H-03" });
+    expect(answer.finding).toMatchObject({ owner: "Grace Hopper", ownerTeams: ["Payments"] });
+  });
+
+  it("leaves owners out once the release is clear", async () => {
+    const { deps } = await setup();
+    const { store } = { store: deps.store };
+    const audit = (await store.listAllAudits())[0]!;
+    const findings = await store.listFindings(audit.id);
+    await store.putFindings(findings.map((f) => ({ ...f, status: "Verified" as const })));
+    const answer = await releaseReadiness(deps, { projectKey: "VAULT" });
+    expect(answer.safeToShip).toBe(true);
+    expect(answer).not.toHaveProperty("whoCanUnblock");
+  });
+});
+
+describe("consent errors", () => {
+  it("are not swallowed by the owners lookup", async () => {
+    const { deps, jira } = await setup();
+    jira.assignees["VAULT-1"] = "Ada Lovelace";
+    const consent = Object.assign(new Error("Authentication Required"), {
+      name: "NEEDS_AUTHENTICATION_ERR",
+    });
+    deps.graph = {
+      teamsOf: async () => {
+        throw consent;
+      },
+    };
+    await expect(releaseReadiness(deps, { projectKey: "VAULT" })).rejects.toBe(consent);
+    await expect(getFinding(deps, { projectKey: "VAULT", finding: "C-01" })).rejects.toBe(consent);
+  });
+});

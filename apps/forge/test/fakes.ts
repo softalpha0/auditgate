@@ -149,6 +149,20 @@ export class FakeJira implements Jira {
     return Object.fromEntries(issueKeys.map((k) => [k, this.assignees[k] ?? null]));
   }
 
+  /** Account ID for each assignee name, derived from `users`, else made up from the name. */
+  async getAssigneeAccounts(issueKeys: string[]) {
+    return Object.fromEntries(
+      issueKeys.map((k) => {
+        const name = this.assignees[k];
+        if (!name) return [k, null];
+        const accountId =
+          Object.entries(this.users).find(([, n]) => n === name)?.[0] ??
+          `acct-${name.toLowerCase().replace(/\W+/g, "-")}`;
+        return [k, { accountId, name }];
+      }),
+    );
+  }
+
   site: string | undefined = "https://example.atlassian.net";
   async siteUrl() {
     return this.site;
@@ -167,6 +181,21 @@ export class FakeJira implements Jira {
   }
 }
 
+/** Teamwork Graph stand-in: team names per account ID, or a problem to report. */
+export class FakeGraph {
+  teams: Record<string, string[]> = {};
+  problem: string | undefined;
+  calls: string[][] = [];
+
+  async teamsOf(accountIds: string[]) {
+    this.calls.push([...accountIds]);
+    if (this.problem) return { teams: {}, problem: this.problem };
+    return {
+      teams: Object.fromEntries(accountIds.map((id) => [id, this.teams[id] ?? []])),
+    };
+  }
+}
+
 export const TEST_SECRET = "test-signing-secret";
 
 /** Projects the fake user can browse. Tests delete entries to hide a project. */
@@ -182,6 +211,7 @@ export function makeDeps(overrides: Partial<Deps> = {}) {
   const store = new MemoryStore();
   const jira = new FakeJira();
   const jobs: ImportJob[] = [];
+  const graph = new FakeGraph();
   /** Tests flip this to act as a user without Administer Projects. */
   const admin = { value: true };
   let clock = 0;
@@ -196,9 +226,10 @@ export function makeDeps(overrides: Partial<Deps> = {}) {
     },
     queue: { push: async (job) => void jobs.push(job) },
     secrets: { signingSecret: async () => TEST_SECRET },
+    graph,
     now: () => new Date(Date.UTC(2026, 10, 2, 9, 0, clock++)).toISOString(),
     newId: () => `a${String(++ids).padStart(9, "0")}`,
     ...overrides,
   };
-  return { deps, store, jira, jobs, projects, admin };
+  return { deps, store, jira, jobs, projects, admin, graph };
 }

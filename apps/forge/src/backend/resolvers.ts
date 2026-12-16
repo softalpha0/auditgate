@@ -2,6 +2,7 @@ import Resolver from "@forge/resolver";
 import type {
   AuditDetail,
   BitbucketSetup,
+  BlockerOwners,
   AuditSummary,
   ChangeStatusInput,
   CheckChangeInput,
@@ -16,7 +17,7 @@ import type {
 } from "../shared/contract";
 import { RESOLVERS } from "../shared/contract";
 import { deps } from "./deps";
-import { JiraError, UserError } from "./ports";
+import { JiraError, UserError, needsUserConsent } from "./ports";
 import * as service from "./service";
 
 interface Ctx {
@@ -36,6 +37,7 @@ async function run<T>(fn: () => Promise<T> | T): Promise<Result<T>> {
   try {
     return { ok: true, data: await fn() };
   } catch (error) {
+    if (needsUserConsent(error)) throw error; // Jira shows "Allow access".
     if (error instanceof UserError || error instanceof JiraError)
       return { ok: false, error: error.message };
     console.error("AuditGate resolver error", error);
@@ -99,6 +101,11 @@ const projectResolver = new Resolver()
   )
   .define<SignOffInput, Result<AuditDetail>>(RESOLVERS.signOffReview, ({ payload, context }) =>
     run(() => service.signOffReview(deps, caller(context), payload)),
+  )
+  .define<{ auditId: string }, Result<BlockerOwners>>(
+    RESOLVERS.blockerOwners,
+    ({ payload, context }) =>
+      run(() => service.getBlockerOwners(deps, project(context).projectId, payload.auditId)),
   );
 
 const panelResolver = new Resolver()

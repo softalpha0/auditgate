@@ -1,68 +1,113 @@
 # AuditGate
 
-**AuditGate turns smart-contract audit findings into Jira work and blocks a Bitbucket merge while any serious finding is open, or while audited code has changed since the audit.**
+**Smart contract audit findings become Jira issues, and a Bitbucket merge check blocks pull requests that change audited code while serious findings are open.**
 
 [![CI](https://github.com/softalpha0/auditgate/actions/workflows/ci.yml/badge.svg)](https://github.com/softalpha0/auditgate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Built for Atlassian Codegeist 2026, category Apps for Specialized Industries.
+Built on Forge for Atlassian Codegeist 2026, category Apps for Specialized Industries.
 
-> Work in progress. This README grows with each phase. The build log is in [`docs/BUILD_LOG.md`](docs/BUILD_LOG.md).
+[Demo video](https://youtu.be/TD2R7ciXr-Q) · [Test steps for judges](docs/JUDGES.md) · [Marketplace listing](https://marketplace.atlassian.com/apps/271859879) · [Demo pull request](https://bitbucket.org/auditgate-demo/vault-v2/pull-requests/1)
 
 ## The problem
 
-A team pays $20k to $200k for an audit and gets a PDF. Someone copies the findings into tickets by hand and misses a few. The code keeps changing after the audit, so the team ships code the auditor never read.
+A team pays $20k to $200k for an audit and gets a PDF. Someone copies the findings into tickets by hand and misses a few. The code keeps changing after the audit, so the team can ship code the auditor never read. This is audit drift.
 
-## What it does (planned)
+Nomad's bridge was audited in June 2022. Two months later it lost about $190 million through code that, according to the auditor, changed after the audit began.
 
-|                     |                                                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Import findings** | Slither JSON, Aderyn JSON or a Markdown audit report become Jira issues. Re-importing updates them instead of creating duplicates.                     |
-| **Drift check**     | AuditGate stores the commit the auditor reviewed. For any PR, it lists the audited files that changed since then and marks their findings **Drifted**. |
-| **Release gate**    | A Bitbucket merge check fails while a Critical or High finding is open or drifted, and names the findings.                                             |
-| **Rovo agent**      | Answers "Is this release safe to ship?" and "What changed since the audit?" from AuditGate data.                                                       |
-| **MCP tools**       | The same answers as MCP tools for Rovo Studio and third-party clients.                                                                                 |
-| **Audit dashboard** | Counts, drift list and a sign-off that records who signed and at which commit.                                                                         |
+## What it does
+
+AuditGate is two Forge apps: one in Jira, one in Bitbucket. Jira holds the findings. Bitbucket enforces them.
+
+| Feature                      | What happens                                                                                                                                                                                  |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Import findings**          | Upload a Markdown audit report, Slither JSON or Aderyn JSON. Each finding becomes a Jira issue with severity, priority and a link to the exact lines. Re-importing updates, never duplicates. |
+| **Track each finding**       | An issue panel shows the status and history: Open, In fix, Fixed (awaiting re-check), Verified, Drifted, Accepted risk. Accepting a risk needs a reason and a named approver.                 |
+| **Check a change**           | Paste `git diff --name-status` on the audit page. It lists the audited files that changed, the findings they touch, and whether the release is blocked.                                       |
+| **Block the merge**          | A Bitbucket merge check fails while a Critical or High finding is open or drifted, or an audited file changed without a re-review. The message names each finding and its Jira key.           |
+| **Record drift**             | Optionally, the merge check marks affected Jira issues with the pull request and changed files. JQL finds them: `auditgateDriftPr = 1`.                                                       |
+| **Sign off a re-review**     | A project admin signs off at a specific commit. Fixed findings become Verified, and the gate passes for exactly that commit.                                                                  |
+| **Who can unblock this**     | For a blocked release, each blocker's Jira assignee and their teams from Teamwork Graph, grouped by team.                                                                                     |
+| **Rovo agent and MCP tools** | Four read-only actions: release readiness, open findings, one finding, and drift. Available to the AuditGate Rovo agent and as `rovo:mcp` tools for Rovo Studio and outside clients.          |
+
+On the demo pull request, the merge check said:
+
+> Blocked by AuditGate: 4 open (C-01, H-01, H-02, H-03), 1 audited file changed without re-review (src/TokenVault.sol).
+
+After the fixes and a signed re-review, the same check passed on merge.
+
+## Try it
+
+1. Install [AuditGate for Jira](https://developer.atlassian.com/console/install/dc6e5d7c-6f3b-4766-af94-425ef105f7a4?signature=AYABeP9N1I0PHoOKkBdvJQWPZhgAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBotNKxLyvp9Uqo9XPMjPVxgAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDEGXfNCm%2ByvcXd0ZlgIBEIA7B0dqL8NGa5tlvgi%2B0LO1ZPNUy8VV1My7exrT4JAo4bqRw1Xq25OyE8OFA6pX%2BYSv%2BrhYxe%2BnlmfN0TcAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGKBlPlYBd7PCc%2B00etVIhaAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMLsGKG4GMoJzNUf0uAgEQgDvXSTHzusftEU1%2Fxc1h8G12xoybvWP49PgV7HC6T6Uk%2B%2B1yykpE6Z9CnMPD5pAbFtXyp%2F0DUbPklKmmIgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAQyqKkk8behv5Fp0hSgBqSUAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwvgp3UqfQOepZkyggCARCAO1LcWluC9oJ2CnkT0CgGtGeVJ9kkL3wrrRciufzhMxeIFs0MDeH55KZh132JXagog1NeSxu8%2FgM6KdKWAgAAAAAMAAAQAAAAAAAAAAAAAAAAAKkTrw1mExz%2B8wtnWEqTph3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLi35T5rYapU0iwGGqkQyi8%2BAUlF%2B5lBQ%2FmmkEpG%2FjKhme%2BG3YLqCbmm87aRjEVCucVW7uiSKAo2qAwTVL6lOb0I3o%3D&product=jira).
+2. In a Jira project, open the **AuditGate** tab, click **New audit** and upload [`demo/reports/vault-v2-audit.md`](demo/reports/vault-v2-audit.md). It creates 11 issues.
+3. Open any issue to see the AuditGate panel. Use **Check a change** on the audit page to see the gate without Bitbucket.
+4. Ask Rovo: "Is the latest release safe to ship?"
+
+For the Bitbucket merge check, see [`docs/BITBUCKET.md`](docs/BITBUCKET.md). Full steps are in [`docs/JUDGES.md`](docs/JUDGES.md).
+
+## How it works
+
+```
+ Audit report ──► Jira app ──► Jira issues + signed issue properties
+ (MD, Slither,     │                    │
+  Aderyn)          │                    ▼ read-only API token
+                   │            Bitbucket app ──► merge check on every push
+                   ▼
+   Rovo agent, MCP tools, Teamwork Graph (who owns each blocker)
+```
+
+- **One source of truth.** Findings live in Jira. The Bitbucket app reads them with a scoped token that needs only `read:jira-work`.
+- **Tamper-evident.** Each issue carries its finding as an indexed issue property signed with HMAC-SHA256. A hand-edited property fails the merge check instead of opening it.
+- **Same gate code in both apps.** "Check a change" in Jira and the merge check in Bitbucket run the same package, so they always agree.
+- **Least access.** The Jira app has no egress and is eligible for Runs on Atlassian. The Bitbucket app calls one host, `api.atlassian.com`.
+
+More detail in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Forge modules
+
+| App       | Modules                                                                                                                                   |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Jira      | `jira:projectPage`, `jira:issuePanel`, `jira:entityProperty`, `consumer` (import queue), `rovo:agent`, `action`, `rovo:skill`, `rovo:mcp` |
+| Bitbucket | `bitbucket:mergeCheck`, `bitbucket:repoSettingsMenuPage`                                                                                  |
 
 ## Project layout
 
 ```
 apps/
-  forge/     The Jira app (UI Kit): project page, issue panel, import queue
-packages/    Pure TypeScript logic with tests
-  core/      Data model and finding lifecycle
-  parsers/   Slither JSON, Aderyn JSON, Markdown report -> findings
-  drift/     Changed audited files and the findings they affect
-  gate/      Findings + drift -> merge check verdict and message
-  jira/      Findings -> Jira issue fields, Markdown -> ADF, re-import merging
-scripts/     forge-check.cjs: validate the manifest and bundle the app offline
+  forge/       Jira app (UI Kit): audit page, issue panel, import queue, Rovo agent, MCP tools
+  bitbucket/   Bitbucket app: merge check and repository settings page
+packages/      Plain TypeScript, shared by both apps
+  core/        Data model and finding lifecycle
+  parsers/     Slither JSON, Aderyn JSON, Markdown report -> findings
+  drift/       Changed audited files and the findings they affect
+  gate/        Findings + drift -> merge check verdict and message
+  jira/        Findings -> Jira issue fields, Markdown -> ADF, re-import merging
+skills/        skill.md that teaches an MCP client when to use each tool
+scripts/       forge-check.cjs: validate the manifests and bundle both apps offline
 demo/
-  contracts/ Foundry project with planted bugs (pushed to Bitbucket for the demo)
-  reports/   Real Slither and Aderyn output, plus a Markdown audit report
-docs/        Architecture, build log, setup steps
-evidence/    Test output, screenshots and logs
+  contracts/   Foundry project with 11 planted bugs; 5 exploit tests prove the worst
+  reports/     Real Slither and Aderyn output, plus a Markdown audit report
+docs/          Judges' guide, architecture, Bitbucket setup, build log
+evidence/      Test output, screenshots and logs
 ```
-
-## Status
-
-| Works today (tested, not yet deployed)                                                     | In progress              |
-| ------------------------------------------------------------------------------------------ | ------------------------ |
-| Import Markdown, Slither and Aderyn reports into Jira issues; re-import without duplicates | Bitbucket merge check    |
-| Issue panel: severity, status actions, accepted risk with approver, history                | Rovo agent and MCP tools |
-| Audit page with the release gate result                                                    | Dashboard and sign-off   |
-| Check a change: paste changed files, see drift and the gate result                         | Marketplace listing      |
-
-**[Install AuditGate for Jira](https://developer.atlassian.com/console/install/dc6e5d7c-6f3b-4766-af94-425ef105f7a4?signature=AYABeP9N1I0PHoOKkBdvJQWPZhgAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBotNKxLyvp9Uqo9XPMjPVxgAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDEGXfNCm%2ByvcXd0ZlgIBEIA7B0dqL8NGa5tlvgi%2B0LO1ZPNUy8VV1My7exrT4JAo4bqRw1Xq25OyE8OFA6pX%2BYSv%2BrhYxe%2BnlmfN0TcAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGKBlPlYBd7PCc%2B00etVIhaAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMLsGKG4GMoJzNUf0uAgEQgDvXSTHzusftEU1%2Fxc1h8G12xoybvWP49PgV7HC6T6Uk%2B%2B1yykpE6Z9CnMPD5pAbFtXyp%2F0DUbPklKmmIgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAQyqKkk8behv5Fp0hSgBqSUAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwvgp3UqfQOepZkyggCARCAO1LcWluC9oJ2CnkT0CgGtGeVJ9kkL3wrrRciufzhMxeIFs0MDeH55KZh132JXagog1NeSxu8%2FgM6KdKWAgAAAAAMAAAQAAAAAAAAAAAAAAAAAKkTrw1mExz%2B8wtnWEqTph3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLi35T5rYapU0iwGGqkQyi8%2BAUlF%2B5lBQ%2FmmkEpG%2FjKhme%2BG3YLqCbmm87aRjEVCucVW7uiSKAo2qAwTVL6lOb0I3o%3D&product=jira)** · Test steps for judges: [`docs/JUDGES.md`](docs/JUDGES.md)
 
 ## Run it yourself
 
-```powershell
+```bash
 corepack enable
 pnpm install
 pnpm check
 ```
 
-`pnpm check` runs lint, format check, typecheck and tests.
+`pnpm check` runs lint, format check, typecheck and 226 tests. CI also validates and bundles both Forge apps with the Forge CLI, and runs the Foundry exploit tests for the demo contracts.
+
+To deploy your own copy, see [`docs/SETUP.md`](docs/SETUP.md).
+
+## Status
+
+Both apps are deployed to production and tested on live sites. The Jira app is submitted to the Atlassian Marketplace and pending review. The build log is in [`docs/BUILD_LOG.md`](docs/BUILD_LOG.md).
+
+Next: compare deployed bytecode with the audited commit, and support GitHub and GitLab.
 
 ## License
 

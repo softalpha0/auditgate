@@ -40,7 +40,31 @@ async function main() {
     `Forge CLI ${version}, app ${path.relative(process.cwd() + "/../..", appDir) || appDir}`,
   );
 
-  const result = await manifestLib.validate(false, path.join(appDir, "manifest.yml"));
+  // Some manifest keys are checked by Forge's servers at deploy time before the CLI's bundled
+  // schema learns them. For those, validate a copy without the key and say so, instead of failing.
+  const serverChecked = [{ parent: "app", key: "rovo" }];
+  let result = await manifestLib.validate(false, path.join(appDir, "manifest.yml"));
+  const unknown = (e) =>
+    serverChecked.find(
+      (k) => e.message === `${k.parent} should NOT have additional property '${k.key}'`,
+    );
+  if (!result.success && (result.errors || []).every(unknown)) {
+    const copy = yaml.parse(fs.readFileSync("manifest.yml", "utf8"));
+    for (const e of result.errors) {
+      const k = unknown(e);
+      delete copy[k.parent][k.key];
+      console.log(
+        `  note: this CLI's schema doesn't know ${k.parent}.${k.key} yet; Forge checks it on deploy`,
+      );
+    }
+    const tmp = path.join(appDir, ".manifest.ci-check.yml");
+    fs.writeFileSync(tmp, yaml.stringify(copy));
+    try {
+      result = await manifestLib.validate(false, tmp);
+    } finally {
+      fs.unlinkSync(tmp);
+    }
+  }
   if (!result.success) {
     console.log("Manifest: INVALID");
     for (const e of result.errors || []) console.log(`  ${e.level || "error"}: ${e.message}`);

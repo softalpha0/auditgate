@@ -7,6 +7,7 @@ import {
   checkChange,
   createAudit,
   getAudit,
+  getBlockerOwners,
   getPanel,
   listAudits,
   manualTransitions,
@@ -555,5 +556,21 @@ describe("re-review sign-off", () => {
     await expect(
       signOffReview(deps, caller, { auditId, commit: REVIEWED, note: "PR #1" }),
     ).rejects.toThrow(/Only a project admin/);
+  });
+});
+
+describe("blocker owners for the audit page", () => {
+  it("lists blocking findings with owners and teams, and rejects unknown audits", async () => {
+    const { deps, jobs, jira, graph } = makeDeps();
+    const created = await createAudit(deps, caller, input());
+    await runImport(deps, jobs.shift()!);
+    jira.assignees["VAULT-1"] = "Ada Lovelace";
+    graph.teams["user-1"] = ["Payments"];
+    const owners = await getBlockerOwners(deps, caller.projectId, created.id);
+    expect(owners.owners.map((o) => o.findingId)).toEqual(["C-01", "H-01", "H-02", "H-03"]);
+    expect(owners.owners[0]).toMatchObject({ owner: "Ada Lovelace", teams: ["Payments"] });
+    expect(owners.byTeam).toEqual([{ team: "Payments", findings: ["C-01"] }]);
+    expect(owners.teamworkGraph).toBe("ok");
+    await expect(getBlockerOwners(deps, caller.projectId, "nope")).rejects.toThrow(/doesn't exist/);
   });
 });

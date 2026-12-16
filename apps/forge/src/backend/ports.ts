@@ -63,10 +63,26 @@ export interface Jira {
   findAuditIssues(auditId: string): Promise<{ id: string; key: string; findingId: string }[]>;
   /** Display name of each issue's assignee, or null when unassigned. */
   getAssignees(issueKeys: string[]): Promise<Record<string, string | null>>;
+  /** Each issue's assignee with their Atlassian account ID, or null when unassigned. */
+  getAssigneeAccounts(issueKeys: string[]): Promise<Record<string, Assignee | null>>;
   /** The site's address, such as https://example.atlassian.net, or undefined if Jira didn't say. */
   siteUrl(): Promise<string | undefined>;
   /** Display names for Atlassian account IDs. Unknown IDs are left out. */
   getUserNames(accountIds: string[]): Promise<Record<string, string>>;
+}
+
+export interface Assignee {
+  accountId: string;
+  name: string;
+}
+
+/** What Teamwork Graph knows about people. Always read as the current user. */
+export interface TeamGraph {
+  /**
+   * Team names for each Atlassian account ID. Accounts with no teams map to []. When the graph
+   * can't be read, `problem` says why in plain words and `teams` is empty.
+   */
+  teamsOf(accountIds: string[]): Promise<{ teams: Record<string, string[]>; problem?: string }>;
 }
 
 /** The user-facing check: can this person create issues in the project? */
@@ -90,6 +106,15 @@ export interface ImportQueue {
 export interface ImportJob {
   projectId: string;
   auditId: string;
+}
+
+/**
+ * Forge throws this when the user hasn't yet allowed the app to act as them, for example after
+ * a new version adds scopes. It must reach Forge unchanged, so Jira or Rovo can show the
+ * "Allow access" prompt. Never turn it into a friendly error.
+ */
+export function needsUserConsent(error: unknown): boolean {
+  return (error as { name?: unknown } | null)?.name === "NEEDS_AUTHENTICATION_ERR";
 }
 
 export class JiraError extends Error {

@@ -33,6 +33,7 @@ import {
 import type {
   AuditDetail,
   BitbucketSetup,
+  BlockerOwners,
   ReviewSignOff,
   SignOffInput,
   AuditSummary,
@@ -59,8 +60,10 @@ import {
   type IssueLink,
   type Jira,
   type Store,
+  type TeamGraph,
   type UserJira,
 } from "./ports";
+import { blockerOwners } from "./owners";
 
 export type { ImportJob } from "./ports";
 
@@ -70,6 +73,8 @@ export interface Deps {
   userJira: UserJira;
   queue: ImportQueue;
   secrets: Secrets;
+  /** Teamwork Graph, for the teams of people who own blocking findings. Optional. */
+  graph?: TeamGraph;
   now: () => string;
   newId: () => string;
 }
@@ -623,6 +628,17 @@ export async function getAudit(
     findings: findings.map((f) => rowFor(audit, f)),
     reviews: reviews.map((r) => ({ ...r, byName: names[r.by] ?? "A Jira user" })),
   };
+}
+
+/** Who owns each finding blocking this audit's release, with their Teamwork Graph teams. */
+export async function getBlockerOwners(
+  deps: Deps,
+  projectId: string,
+  auditId: string,
+): Promise<BlockerOwners> {
+  const audit = await deps.store.getAudit(projectId, auditId);
+  if (!audit) throw new UserError("That audit doesn't exist in this project.");
+  return blockerOwners(deps, await deps.store.listFindings(auditId));
 }
 
 const FULL_SHA = /^[0-9a-f]{40}$/;

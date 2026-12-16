@@ -1,6 +1,6 @@
 import * as agent from "./agent";
 import { deps } from "./deps";
-import { JiraError, UserError } from "./ports";
+import { JiraError, UserError, needsUserConsent } from "./ports";
 
 /**
  * Forge entry points for the Rovo actions (also exposed as MCP tools). Each returns plain JSON.
@@ -13,6 +13,7 @@ function wrap(name: string, handler: Handler) {
     try {
       return await handler(deps, payload ?? {});
     } catch (error) {
+      if (needsUserConsent(error)) throw error; // Rovo asks the user to allow access.
       if (error instanceof UserError || error instanceof JiraError) return { error: error.message };
       console.error(`AuditGate action ${name} failed`, error);
       return { error: "AuditGate couldn't answer this right now. Try again in a moment." };

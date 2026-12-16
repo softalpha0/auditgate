@@ -37,7 +37,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: npm install -g @forge/cli@15.0.0
+      - run: npm install -g @forge/cli@16.1.0
       - name: Validate the manifest and bundle with the Forge CLI's own tooling (no login needed)
         run: node scripts/forge-check.cjs apps/forge
       - name: Same for the Bitbucket app

@@ -7,7 +7,8 @@ import {
 import { evaluateGate } from "@auditgate/gate";
 import type { StoredFinding } from "@auditgate/jira";
 import type { StoredAudit } from "../shared/contract";
-import { UserError } from "./ports";
+import { UserError, needsUserConsent } from "./ports";
+import { MAX_TEAMS_SHOWN, blockerOwners } from "./owners";
 import { checkChange, type Deps } from "./service";
 
 /**
@@ -165,16 +166,45 @@ function countBy<K extends string>(items: StoredFinding[], pick: (f: StoredFindi
   return out;
 }
 
+/**
+ * Owners of the blocking findings and their Teamwork Graph teams, shaped for the agent.
+ * Never fails the answer: release readiness matters more than team names.
+ */
+async function ownersOrNote(deps: Deps, findings: StoredFinding[]) {
+  try {
+    const o = await blockerOwners(deps, findings);
+    return {
+      byFinding: o.owners.map((x) => ({
+        id: x.findingId,
+        jiraKey: x.jiraKey ?? "not created yet",
+        owner: x.owner ?? "Unassigned in Jira",
+        teams: x.teams.length ? x.teams : undefined,
+        ...(x.otherTeams ? { otherTeams: x.otherTeams } : {}),
+      })),
+      byTeam: o.byTeam.length ? o.byTeam : undefined,
+      ...(o.otherTeams ? { otherTeams: o.otherTeams } : {}),
+      unassigned: o.unassigned.length ? o.unassigned : undefined,
+      source: "Owners are Jira assignees. Teams come from Teamwork Graph.",
+      ...(o.note ? { note: o.note } : {}),
+    };
+  } catch (error) {
+    if (needsUserConsent(error)) throw error;
+    return { note: "Couldn't look up who owns the blocking findings this time." };
+  }
+}
+
 /** "Is this release safe to ship?" */
 export async function releaseReadiness(deps: Deps, payload: ActionPayload) {
   const r = await resolveAudit(deps, payload);
   const gate = evaluateGate(r.findings);
   const byId = new Map(r.findings.map((f) => [f.externalId, f]));
+  const owners = gate.pass ? undefined : await ownersOrNote(deps, r.findings);
   return {
     audit: auditInfo(r),
     safeToShip: gate.pass,
     gateMessage: gate.message,
     blocking: gate.blocking.map((id) => brief(byId.get(id) as StoredFinding, r.siteUrl)),
+    ...(owners ? { whoCanUnblock: owners } : {}),
     acceptedRisks: gate.accepted.map((id) => brief(byId.get(id) as StoredFinding, r.siteUrl)),
     findingsBySeverity: countBy(r.findings, (f) => f.severity),
     findingsByStatus: countBy(r.findings, (f) => STATUS_WORDS[f.status]),
@@ -243,13 +273,26 @@ export async function getFinding(deps: Deps, payload: ActionPayload) {
 
   const [assignees, names] = await Promise.all([
     finding.jiraKey
-      ? deps.jira.getAssignees([finding.jiraKey])
-      : Promise.resolve({} as Record<string, string | null>),
+      ? deps.jira.getAssigneeAccounts([finding.jiraKey])
+      : Promise.resolve({} as Awaited<ReturnType<Deps["jira"]["getAssigneeAccounts"]>>),
     deps.jira.getUserNames([
       ...new Set(finding.history.map((h) => h.by).filter((by) => by !== "auditgate")),
     ]),
   ]);
   const owner = finding.jiraKey ? assignees[finding.jiraKey] : null;
+  let ownerTeams: string[] | undefined;
+  let ownerOtherTeams = 0;
+  if (owner && deps.graph) {
+    try {
+      const result = await deps.graph.teamsOf([owner.accountId]);
+      const teams = result.teams[owner.accountId] ?? [];
+      if (teams.length) ownerTeams = teams.slice(0, MAX_TEAMS_SHOWN);
+      ownerOtherTeams = Math.max(0, teams.length - MAX_TEAMS_SHOWN);
+    } catch (error) {
+      if (needsUserConsent(error)) throw error;
+      // Team names are extra; the finding answer stands without them.
+    }
+  }
 
   return {
     audit: auditInfo(r),
@@ -257,7 +300,9 @@ export async function getFinding(deps: Deps, payload: ActionPayload) {
       ...brief(finding, r.siteUrl),
       lines: finding.lines ? `${finding.lines[0]}-${finding.lines[1]}` : undefined,
       code: [finding.contract, finding.fn].filter(Boolean).join(".") || undefined,
-      owner: owner ?? "Unassigned in Jira",
+      owner: owner?.name ?? "Unassigned in Jira",
+      ...(ownerTeams ? { ownerTeams } : {}),
+      ...(ownerOtherTeams ? { ownerOtherTeams } : {}),
       recommendation: finding.recommendation?.slice(0, 600) ?? "The report gave no recommendation.",
       description: finding.description.slice(0, 600),
       blocksRelease: isGatingSeverity(finding.severity) && OPEN_STATUSES.includes(finding.status),

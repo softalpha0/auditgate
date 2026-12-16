@@ -132,6 +132,31 @@ export interface AuditDetail {
   reviews: (ReviewSignOff & { byName: string })[];
 }
 
+/** Who can unblock the release: blocking findings with their Jira assignee and Teamwork Graph teams. */
+export interface BlockerOwners {
+  owners: {
+    findingId: string;
+    jiraKey?: string;
+    severity: Severity;
+    title: string;
+    /** Jira assignee's display name, or null when unassigned. */
+    owner: string | null;
+    /** The assignee's teams from Teamwork Graph, at most five. */
+    teams: string[];
+    /** How many more teams the assignee is in beyond those listed. */
+    otherTeams?: number;
+  }[];
+  /** Blocking finding IDs per team, largest group first, at most five teams. */
+  byTeam: { team: string; findings: string[] }[];
+  /** How many more teams hold a blocker owner beyond those in byTeam. */
+  otherTeams?: number;
+  unassigned: string[];
+  /** Whether team names came from Teamwork Graph on this call. */
+  teamworkGraph: "ok" | "unavailable" | "not used";
+  /** Plain-language reason when teams are missing. */
+  note?: string;
+}
+
 export interface SignOffInput {
   auditId: string;
   commit: string;
@@ -228,4 +253,5 @@ export const RESOLVERS = {
   bitbucketSetup: "bitbucketSetup",
   signIssues: "signIssues",
   signOffReview: "signOffReview",
+  blockerOwners: "blockerOwners",
 } as const;

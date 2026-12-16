@@ -3,6 +3,7 @@ import { Queue } from "@forge/events";
 import { kvs } from "@forge/kvs";
 import { forgeJira, forgeUserJira } from "./forge-jira";
 import { forgeStore } from "./forge-store";
+import { forgeTeamGraph } from "./forge-twg";
 import type { Deps, ImportJob } from "./service";
 
 export const IMPORT_QUEUE = "auditgate-import";
@@ -37,6 +38,7 @@ export const deps: Deps = {
   jira: forgeJira,
   userJira: forgeUserJira,
   secrets: { signingSecret },
+  graph: forgeTeamGraph,
   queue: {
     async push(job: ImportJob) {
       await queue.push({ body: { ...job } });

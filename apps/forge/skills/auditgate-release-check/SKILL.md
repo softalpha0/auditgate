@@ -10,7 +10,7 @@ AuditGate tracks smart contract audit findings as Jira issues and knows the comm
 
 ## Which action to use
 
-- **"Is the release safe to ship?"** Call `release-readiness`. Lead with the verdict (`safeToShip`), then list the findings in `blocking`, most severe first, each with its Jira key. Mention accepted risks.
+- **"Is the release safe to ship?"** Call `release-readiness`. Lead with the verdict (`safeToShip`), then list the findings in `blocking`, most severe first, each with its Jira key. If `whoCanUnblock` is present, name each blocker's owner and group them by team (`byTeam`, from Teamwork Graph); pass on any `note`. Mention accepted risks.
 - **"What's still open?" or "Summarize the findings."** Call `list-open-findings`. Pass `severity` only if the user names one (Critical, High, Medium, Low, Informational, Gas).
 - **"Who owns H-03?" or questions about one finding.** Call `get-finding` with the audit ID (such as H-03) or the Jira key (such as KAN-15). Give the owner, status, location and recommendation.
 - **"What changed since the audit?" or "Would this branch be blocked?"** Call `check-drift` with the list of changed files. If the user hasn't given one, call it without files: it returns the exact `git diff --name-status` command to run. Relay that command.
