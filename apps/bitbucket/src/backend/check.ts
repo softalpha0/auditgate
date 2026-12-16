@@ -49,6 +49,40 @@ export interface Bitbucket {
     from: string,
     to: string,
   ): Promise<BitbucketDiffstatEntry[]>;
+  /**
+   * The newest commit at or before `head`, and after `since`, that touched `path`. Null when there
+   * is none. Optional: the check works without it.
+   */
+  lastChange?(
+    workspaceUuid: string,
+    repoUuid: string,
+    path: string,
+    head: string,
+    since: string,
+  ): Promise<LastChange | null>;
+}
+
+/** A commit author as Bitbucket's API returns it. */
+export interface CommitAuthor {
+  raw?: string;
+  user?: { display_name?: string };
+}
+
+/** The Bitbucket user's display name, or the git author name. Never the email address. */
+export function authorName(author: CommitAuthor | undefined): string {
+  const name =
+    author?.user?.display_name?.trim() ||
+    author?.raw
+      ?.replace(/<[^>]*>/g, "")
+      .replace(/\S+@\S+/g, "")
+      .trim();
+  return name ? name.slice(0, 60) : "an unknown author";
+}
+
+/** Who last changed a file. `author` is a display name, never an email address. */
+export interface LastChange {
+  commit: string;
+  author: string;
 }
 
 export interface Jira {
@@ -214,6 +248,17 @@ export async function runMergeCheck(
   if (reviewed && drift.changedFiles.length) {
     parts.push(`Changes up to ${head.slice(0, 7)} were signed off in a re-review.`);
   }
+  if (!gate.pass && !reviewed && drift.changedFiles.length) {
+    const changed = await lastChanges(
+      deps,
+      ws,
+      repoUuid,
+      drift.changedFiles.map((f) => f.path),
+      head,
+      audit.auditedCommit,
+    );
+    if (changed) parts.push(changed);
+  }
   parts.push(`Compared with ${audit.auditedCommit.slice(0, 7)} ("${audit.name}").`);
 
   // A signed-off commit isn't drift any more, so there is nothing to record.
@@ -248,6 +293,37 @@ export async function runMergeCheck(
     });
   }
   return { success: gate.pass, message: parts.join(" ") };
+}
+
+/** Names the last committer for at most this many changed audited files. */
+const MAX_LAST_CHANGED = 3;
+
+/**
+ * "Last changed: src/TokenVault.sol by Ada Lovelace in a0ec94d." Tells the reviewer whom to ask
+ * about the change. Best effort: the gate's answer never depends on it, so errors are dropped.
+ */
+async function lastChanges(
+  deps: CheckDeps,
+  ws: string,
+  repoUuid: string,
+  paths: string[],
+  head: string,
+  since: string,
+): Promise<string | undefined> {
+  const lookup = deps.bitbucket.lastChange;
+  if (!lookup) return undefined;
+  const shown = paths.slice(0, MAX_LAST_CHANGED);
+  const results = await Promise.allSettled(
+    shown.map((path) => lookup.call(deps.bitbucket, ws, repoUuid, path, head, since)),
+  );
+  const found = results.flatMap((r, i) =>
+    r.status === "fulfilled" && r.value
+      ? [`${shown[i]} by ${r.value.author} in ${r.value.commit.slice(0, 7)}`]
+      : [],
+  );
+  if (!found.length) return undefined;
+  const more = paths.length - shown.length;
+  return `Last changed: ${found.join("; ")}${more > 0 ? ` (and ${more} more file${more === 1 ? "" : "s"})` : ""}.`;
 }
 
 /** One check writes at most this many issues, so a huge pull request can't time the check out. */

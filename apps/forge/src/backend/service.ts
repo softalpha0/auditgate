@@ -7,9 +7,19 @@ import {
   type FindingStatus,
   type Severity,
 } from "@auditgate/core";
+import {
+  BytecodeError,
+  compareDeployment,
+  fingerprint,
+  parseDeployedCode,
+  parseFoundryArtifact,
+  type AuditedContract,
+  type DeploymentCheck,
+} from "@auditgate/bytecode";
 import { computeDrift, parseChangedFiles } from "@auditgate/drift";
 import { evaluateGate } from "@auditgate/gate";
 import {
+  MAX_BUILD_CONTRACTS,
   bitbucketSourceUrl,
   contentHash,
   createIssueBody,
@@ -33,6 +43,9 @@ import {
 import type {
   AuditDetail,
   BitbucketSetup,
+  BuildArtifactInput,
+  BuildView,
+  CheckDeploymentInput,
   BlockerOwners,
   ReviewSignOff,
   SignOffInput,
@@ -540,12 +553,12 @@ export function summarize(audit: StoredAudit, findings: StoredFinding[]): AuditS
   };
 }
 
-async function requireProjectAdmin(deps: Deps, projectId: string): Promise<void> {
-  if (!(await deps.userJira.canAdministerProject(projectId))) {
-    throw new UserError(
-      "Only a project admin can connect Bitbucket, because the setup shows the signing secret.",
-    );
-  }
+async function requireProjectAdmin(
+  deps: Deps,
+  projectId: string,
+  message = "Only a project admin can connect Bitbucket, because the setup shows the signing secret.",
+): Promise<void> {
+  if (!(await deps.userJira.canAdministerProject(projectId))) throw new UserError(message);
 }
 
 /** Values for the Bitbucket app's settings page. Project admins only. */
@@ -617,9 +630,10 @@ export async function getAudit(
     (a, b) => compareSeverity(a.severity, b.severity) || a.externalId.localeCompare(b.externalId),
   );
   const reviews = [...(audit.reviews ?? [])].reverse();
-  const names = reviews.length
-    ? await deps.jira.getUserNames([...new Set(reviews.map((r) => r.by))])
-    : {};
+  const people = [
+    ...new Set([...reviews.map((r) => r.by), ...(audit.build ? [audit.build.by] : [])]),
+  ];
+  const names = people.length ? await deps.jira.getUserNames(people) : {};
   return {
     summary: summarize(audit, findings),
     scope: audit.auditedFiles,
@@ -627,6 +641,21 @@ export async function getAudit(
     lastImport: audit.lastImport,
     findings: findings.map((f) => rowFor(audit, f)),
     reviews: reviews.map((r) => ({ ...r, byName: names[r.by] ?? "A Jira user" })),
+    build: buildView(audit, names),
+  };
+}
+
+function buildView(audit: StoredAudit, names: Record<string, string>): BuildView {
+  if (!audit.build?.fingerprints.length) return { contracts: [] };
+  return {
+    contracts: audit.build.fingerprints.map(({ name, file, bytes, immutables }) => ({
+      name,
+      file,
+      bytes,
+      immutables,
+    })),
+    updatedAt: audit.build.updatedAt,
+    byName: names[audit.build.by] ?? "A Jira user",
   };
 }
 
@@ -878,4 +907,136 @@ export async function checkChange(
     })),
     outOfScopeFiles: drift.outOfScopeFiles,
   };
+}
+
+// ---------- Deployment check: is the deployed code the audited code? ----------
+
+/** The store keeps the build's code; one storage value holds at most 240 KiB. */
+const MAX_BUILD_BYTES = 100_000;
+/** Fingerprints ride on every issue property, and Jira caps one property at 32 KB. */
+const MAX_FINGERPRINT_JSON = 16_000;
+
+async function changeBuild(
+  deps: Deps,
+  caller: Caller,
+  auditId: string,
+  update: (contracts: AuditedContract[]) => AuditedContract[],
+): Promise<AuditDetail> {
+  await requireProjectAdmin(
+    deps,
+    caller.projectId,
+    "Only a project admin can change the audited build, because deployment checks trust it.",
+  );
+  const audit = await deps.store.getAudit(caller.projectId, auditId);
+  if (!audit) throw new UserError("That audit doesn't exist in this project any more.");
+  if (audit.import.state === "queued" || audit.import.state === "running") {
+    throw new UserError("An import for this audit is still running. Try again when it finishes.");
+  }
+  const contracts = update(await deps.store.getBuild(audit.id));
+  if (contracts.length > MAX_BUILD_CONTRACTS) {
+    throw new UserError(
+      `An audit's build can hold ${MAX_BUILD_CONTRACTS} contracts. Remove one you don't deploy first.`,
+    );
+  }
+  const total = contracts.reduce((n, c) => n + c.runtime.length / 2, 0);
+  if (total > MAX_BUILD_BYTES) {
+    throw new UserError(
+      `The build's contracts add up to more than ${MAX_BUILD_BYTES.toLocaleString("en-US")} bytes of code. Keep only the contracts you deploy.`,
+    );
+  }
+  let fingerprints;
+  try {
+    fingerprints = contracts.map(fingerprint);
+  } catch (error) {
+    if (error instanceof BytecodeError) throw new UserError(error.message);
+    throw error;
+  }
+  if (JSON.stringify(fingerprints).length > MAX_FINGERPRINT_JSON) {
+    throw new UserError(
+      "These contracts have too many immutable and library positions to sign onto Jira issues. Keep only the contracts you deploy.",
+    );
+  }
+  const at = deps.now();
+  const findings = await deps.store.listFindings(audit.id);
+  const updated: StoredAudit = {
+    ...audit,
+    build: { fingerprints, updatedAt: at, by: caller.accountId },
+    import: emptyImport(at, findings.filter((f) => f.jiraKey).length),
+  };
+  await deps.store.putBuild(audit.id, contracts);
+  await deps.store.putAudit(updated);
+  // Re-sign every issue so the Bitbucket app gets the new build fingerprints.
+  await deps.queue.push({ projectId: caller.projectId, auditId: audit.id });
+  return getAudit(deps, caller.projectId, audit.id);
+}
+
+/**
+ * Adds contracts of the audited build from their Foundry artifacts, replacing contracts with the
+ * same name. All in one save, because each save re-signs the audit's issues. Project admins only:
+ * a wrong build would make deployment checks pass.
+ */
+export async function addBuildContracts(
+  deps: Deps,
+  caller: Caller,
+  input: BuildArtifactInput,
+): Promise<AuditDetail> {
+  const artifacts = Array.isArray(input.artifacts) ? input.artifacts : [];
+  if (!artifacts.length) throw new UserError("Add at least one Foundry artifact.");
+  if (artifacts.length > MAX_BUILD_CONTRACTS) {
+    throw new UserError(`Add at most ${MAX_BUILD_CONTRACTS} contracts at a time.`);
+  }
+  const added: AuditedContract[] = [];
+  for (const artifact of artifacts) {
+    try {
+      const contract = parseFoundryArtifact(artifact);
+      added.splice(0, added.length, ...added.filter((c) => c.name !== contract.name), contract);
+    } catch (error) {
+      if (error instanceof BytecodeError) throw new UserError(error.message);
+      throw error;
+    }
+  }
+  const names = new Set(added.map((c) => c.name));
+  return changeBuild(deps, caller, input.auditId, (contracts) => [
+    ...contracts.filter((c) => !names.has(c.name)),
+    ...added,
+  ]);
+}
+
+export async function removeBuildContract(
+  deps: Deps,
+  caller: Caller,
+  input: { auditId: string; contract: string },
+): Promise<AuditDetail> {
+  return changeBuild(deps, caller, input.auditId, (contracts) => {
+    if (!contracts.some((c) => c.name === input.contract)) {
+      throw new UserError(`${input.contract} isn't in the audited build.`);
+    }
+    return contracts.filter((c) => c.name !== input.contract);
+  });
+}
+
+/**
+ * "Check a deployment": compares pasted deployed code with a contract of the audited build.
+ * Read-only; nothing is stored. Fetching code by address is done by the Bitbucket app, so the
+ * Jira app keeps no egress.
+ */
+export async function checkDeployment(
+  deps: Deps,
+  projectId: string,
+  input: CheckDeploymentInput,
+): Promise<DeploymentCheck> {
+  const audit = await deps.store.getAudit(projectId, input.auditId);
+  if (!audit) throw new UserError("That audit doesn't exist in this project.");
+  const contract = (await deps.store.getBuild(audit.id)).find((c) => c.name === input.contract);
+  if (!contract) {
+    throw new UserError(
+      `${input.contract || "That contract"} isn't in the audited build. Add its Foundry artifact first.`,
+    );
+  }
+  try {
+    return compareDeployment(contract, parseDeployedCode(input.code ?? ""));
+  } catch (error) {
+    if (error instanceof BytecodeError) throw new UserError(error.message);
+    throw error;
+  }
 }

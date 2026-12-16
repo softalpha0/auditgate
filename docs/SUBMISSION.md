@@ -43,10 +43,13 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 8. **MCP tools.** The same four actions are exposed as `rovo:mcp` tools for Rovo Studio agents and outside MCP clients, with an open-source `skill.md` that teaches an agent when to use them.
 9. **Who can unblock this.** For a blocked release, the audit page lists each blocking finding's Jira assignee and the teams that person belongs to in Teamwork Graph, grouped by team, so a release manager knows whom to ask. The release-readiness action returns the same owners to the Rovo agent and MCP clients.
 
+10. **Who changed it.** When the merge check blocks on drift, it names who last changed each audited file and in which commit, for up to three files, so the reviewer knows whom to ask.
+11. **Check a deployment.** A project admin adds the audited build from Foundry's `out/` folder. Anyone on the project can paste `cast code` output on the audit page; in the Bitbucket app a repository admin enters a network and an address instead. AuditGate says whether the deployed code is the audited build. It ignores values set in the constructor and compiler metadata, and recognises minimal proxies.
+
 ## How we built it
 
 - **Two Forge apps**, because one Forge app can't span Jira and Bitbucket. The Jira app uses `jira:projectPage`, `jira:issuePanel`, `jira:entityProperty`, a queue `consumer`, `rovo:agent`, `action` and `rovo:mcp`. The Bitbucket app uses `bitbucket:mergeCheck` and `bitbucket:repoSettingsMenuPage`.
-- **Shared logic in plain TypeScript packages:** report parsers, drift, the gate, and the Jira mapping. Both apps run the same gate code, so "Check a change" in Jira and the merge check in Bitbucket always agree. 226 tests, run against real Slither and Aderyn output from a demo Foundry repo with 11 planted bugs. Five exploit tests prove the worst of them, including C-01 and H-01.
+- **Shared logic in plain TypeScript packages:** report parsers, drift, the gate, and the Jira mapping. Both apps run the same gate code, so "Check a change" in Jira and the merge check in Bitbucket always agree. 261 tests, run against real Slither and Aderyn output from a demo Foundry repo with 11 planted bugs. Five exploit tests prove the worst of them, including C-01 and H-01.
 - **Imports run on a Forge queue.** Up to 50 issues per bulk call, ordered by severity so C-01 gets the first issue number. Retries are safe: before creating anything, the job adopts issues Jira already created.
 - **Signed finding data.** The Bitbucket app can only read Jira, not the Jira app's storage, so each issue carries its finding as an indexed issue property. Anyone who can edit an issue can edit its properties, so the Jira app signs each one with HMAC-SHA256. The merge check fails if any signature doesn't match. Editing an issue property by hand can't open the gate.
 - **Least access.** The Jira app has no egress and qualifies for Runs on Atlassian. The Bitbucket app calls one host, `api.atlassian.com`, with a scoped API token that only needs `read:jira-work`. It writes to Jira only if an admin turns on recording drift, and then only a signed `auditgate-drift` property that the issue panel shows and JQL can search.
@@ -66,7 +69,7 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 - The gate sits where teams already work. Nobody has to open a new tool or remember to ask a chat window before merging.
 - A tamper-evident link between two Forge apps, without giving the Bitbucket app write access to anything.
 - The Rovo agent and the MCP tools, tested live on a fresh Codegeist development site, with the Jira app flagged as eligible for Runs on Atlassian.
-- 226 automated tests, and CI that builds both Forge apps with the Forge CLI's own tooling.
+- 261 automated tests, and CI that builds both Forge apps with the Forge CLI's own tooling.
 
 ## What we learned
 
@@ -76,9 +79,9 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 
 ## What's next
 
-- Showing who last changed each drifted file in the merge check message, next to the Teamwork Graph owners.
-- Comparing deployed bytecode with the audited commit after deployment.
 - GitHub and GitLab support.
+- A scheduled deployment check that opens a Jira issue when the code at a saved address stops matching the audited build.
+- Hardhat artifacts next to Foundry ones.
 
 ## How it meets the main technology requirement
 

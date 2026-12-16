@@ -3,6 +3,7 @@
  * a change here is checked on both. Import with `import type` only: nothing here may pull backend
  * code into a frontend bundle.
  */
+import type { ContractFingerprint } from "@auditgate/bytecode";
 import type { Audit, FindingStatus, HistoryEntry, Severity } from "@auditgate/core";
 import type { ReportFormat, ReportMeta } from "@auditgate/parsers";
 
@@ -47,7 +48,59 @@ export interface StoredAudit extends Audit {
   lastImport: ImportSummary;
   /** Re-review sign-offs, oldest first. */
   reviews?: ReviewSignOff[];
+  /** The audited build's contracts, for checking deployed code. The code itself is stored apart. */
+  build?: AuditBuild;
 }
+
+/** What AuditGate keeps about the audited build on the audit itself. */
+export interface AuditBuild {
+  fingerprints: ContractFingerprint[];
+  updatedAt: string;
+  /** Account ID of whoever last changed it. */
+  by: string;
+}
+
+/** One contract of the audited build, as the audit page lists it. */
+export interface BuildContractView {
+  name: string;
+  file: string;
+  bytes: number;
+  immutables: number;
+}
+
+export interface BuildView {
+  contracts: BuildContractView[];
+  updatedAt?: string;
+  byName?: string;
+}
+
+/**
+ * A Foundry artifact reduced in the browser to the fields AuditGate reads, so a large artifact
+ * (Foundry includes the AST) fits in one request.
+ */
+/** A Foundry artifact reduced in the browser to the fields AuditGate reads. */
+export interface ReducedArtifact {
+  deployedBytecode?: { object?: unknown; linkReferences?: unknown; immutableReferences?: unknown };
+  metadata?: { settings?: { compilationTarget?: unknown } };
+}
+
+/**
+ * Contracts to add to the audited build, in one save. Foundry artifacts include the AST, so the
+ * page sends only the fields AuditGate reads, to stay under Forge's request size limit.
+ */
+export interface BuildArtifactInput {
+  auditId: string;
+  artifacts: ReducedArtifact[];
+}
+
+export interface CheckDeploymentInput {
+  auditId: string;
+  contract: string;
+  /** Deployed code: hex, the output of `cast code`, or a JSON-RPC response. */
+  code: string;
+}
+
+export type { DeploymentCheck } from "@auditgate/bytecode";
 
 export interface ImportSummary {
   added: string[];
@@ -130,6 +183,8 @@ export interface AuditDetail {
   findings: FindingRow[];
   /** Newest first, with display names. */
   reviews: (ReviewSignOff & { byName: string })[];
+  /** The audited build uploaded for deployment checks. Empty until someone adds a contract. */
+  build: BuildView;
 }
 
 /** Who can unblock the release: blocking findings with their Jira assignee and Teamwork Graph teams. */
@@ -254,4 +309,7 @@ export const RESOLVERS = {
   signIssues: "signIssues",
   signOffReview: "signOffReview",
   blockerOwners: "blockerOwners",
+  addBuildContracts: "addBuildContracts",
+  removeBuildContract: "removeBuildContract",
+  checkDeployment: "checkDeployment",
 } as const;

@@ -49,3 +49,20 @@ permissions:
         # inScopeEUD: finding data from the customer's Jira is end-user data.
         - address: api.atlassian.com
           inScopeEUD: true
+        # Public JSON-RPC hosts for "Check a deployed contract" on the settings page: one
+        # eth_getCode call per check, started by a repository admin. The request carries only the
+        # contract address. Keep this list in sync with NETWORKS in src/shared/contract.ts.
+        - address: ethereum-rpc.publicnode.com
+          inScopeEUD: true
+        - address: ethereum-sepolia-rpc.publicnode.com
+          inScopeEUD: true
+        - address: base-rpc.publicnode.com
+          inScopeEUD: true
+        - address: base-sepolia-rpc.publicnode.com
+          inScopeEUD: true
+        - address: arbitrum-one-rpc.publicnode.com
+          inScopeEUD: true
+        - address: optimism-rpc.publicnode.com
+          inScopeEUD: true
+        - address: polygon-bor-rpc.publicnode.com
+          inScopeEUD: true

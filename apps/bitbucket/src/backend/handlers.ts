@@ -1,5 +1,8 @@
 import Resolver from "@forge/resolver";
 import type {
+  AuditedBuild,
+  CheckAddressInput,
+  DeploymentCheck,
   Result,
   SaveSettingsInput,
   SaveSettingsResult,
@@ -7,10 +10,12 @@ import type {
 } from "../shared/contract";
 import { RESOLVERS } from "../shared/contract";
 import { CheckError, runMergeCheck, type MergeCheckEvent } from "./check";
+import { checkAddress, listBuilds, type DeploymentDeps } from "./deployments";
 import {
   deleteConfig,
   forgeBitbucket,
   forgeJira,
+  forgeRpc,
   loadConfig,
   loadWriteBack,
   saveConfig,
@@ -55,6 +60,8 @@ const settingsDeps: SettingsDeps = {
   jira: forgeJira,
 };
 
+const deploymentDeps: DeploymentDeps = { load: loadConfig, jira: forgeJira, rpc: forgeRpc };
+
 function where(ctx: PageContext): Promise<Where> {
   return resolveWhere(ctx, forgeBitbucket);
 }
@@ -83,5 +90,13 @@ export const settingsHandler = new Resolver()
       await disconnect(settingsDeps, await where(context));
       return null;
     }),
+  )
+  .define<void, Result<AuditedBuild[]>>(RESOLVERS.listBuilds, ({ context }) =>
+    run(async () => listBuilds(deploymentDeps, await where(context))),
+  )
+  .define<CheckAddressInput, Result<DeploymentCheck>>(
+    RESOLVERS.checkAddress,
+    ({ payload, context }) =>
+      run(async () => checkAddress(deploymentDeps, await where(context), payload)),
   )
   .getDefinitions();

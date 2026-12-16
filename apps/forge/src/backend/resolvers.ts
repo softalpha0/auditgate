@@ -3,6 +3,9 @@ import type {
   AuditDetail,
   BitbucketSetup,
   BlockerOwners,
+  BuildArtifactInput,
+  CheckDeploymentInput,
+  DeploymentCheck,
   AuditSummary,
   ChangeStatusInput,
   CheckChangeInput,
@@ -106,6 +109,20 @@ const projectResolver = new Resolver()
     RESOLVERS.blockerOwners,
     ({ payload, context }) =>
       run(() => service.getBlockerOwners(deps, project(context).projectId, payload.auditId)),
+  )
+  .define<BuildArtifactInput, Result<AuditDetail>>(
+    RESOLVERS.addBuildContracts,
+    ({ payload, context }) => run(() => service.addBuildContracts(deps, caller(context), payload)),
+  )
+  .define<{ auditId: string; contract: string }, Result<AuditDetail>>(
+    RESOLVERS.removeBuildContract,
+    ({ payload, context }) =>
+      run(() => service.removeBuildContract(deps, caller(context), payload)),
+  )
+  .define<CheckDeploymentInput, Result<DeploymentCheck>>(
+    RESOLVERS.checkDeployment,
+    ({ payload, context }) =>
+      run(() => service.checkDeployment(deps, project(context).projectId, payload)),
   );
 
 const panelResolver = new Resolver()

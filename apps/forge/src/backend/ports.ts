@@ -1,3 +1,4 @@
+import type { AuditedContract } from "@auditgate/bytecode";
 import type { CreateContext, IssueFields, IssueProperty, StoredFinding } from "@auditgate/jira";
 import type { StoredAudit } from "../shared/contract";
 
@@ -22,6 +23,9 @@ export interface Store {
   putFindings(findings: StoredFinding[]): Promise<void>;
   getIssueLink(issueId: string): Promise<IssueLink | undefined>;
   putIssueLinks(links: IssueLink[]): Promise<void>;
+  /** The audited build's contracts, with their code. Kept apart from the audit for size. */
+  getBuild(auditId: string): Promise<AuditedContract[]>;
+  putBuild(auditId: string, contracts: AuditedContract[]): Promise<void>;
 }
 
 export interface CreatedIssue {

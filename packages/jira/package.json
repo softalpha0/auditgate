@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@auditgate/bytecode": "workspace:*",
     "@auditgate/core": "workspace:*",
     "@auditgate/parsers": "workspace:*"
   }

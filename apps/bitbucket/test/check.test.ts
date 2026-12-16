@@ -5,6 +5,7 @@ import { parseReport, toNewFindings } from "@auditgate/parsers";
 import { describe, expect, it } from "vitest";
 import {
   NotFound,
+  authorName,
   runMergeCheck,
   type CheckDeps,
   type FindingIssue,
@@ -304,5 +305,86 @@ describe("merge check", () => {
       await runMergeCheck(d, event);
       expect(calls.drift).toEqual([]);
     });
+  });
+});
+
+describe("who last changed the audited code", () => {
+  const withHistory = (
+    changed: string[],
+    lastChange: NonNullable<CheckDeps["bitbucket"]["lastChange"]>,
+    statuses: Partial<Record<string, FindingStatus>> = fixed,
+    reviewed: string[] = [],
+  ) => {
+    const asked: string[][] = [];
+    const { d } = deps(auditIssues(statuses, { reviewed }), changed);
+    d.bitbucket = {
+      ...d.bitbucket,
+      lastChange: async (ws, repo, path, head, since) => {
+        asked.push([path, head, since]);
+        return lastChange(ws, repo, path, head, since);
+      },
+    };
+    return { d, asked };
+  };
+
+  it("names the last author of each changed audited file, not of other files", async () => {
+    const { d, asked } = withHistory(["README.md", "src/TokenVault.sol"], async () => ({
+      commit: "a0ec94d1234567",
+      author: "Ada Lovelace",
+    }));
+    const result = await runMergeCheck(d, event);
+    expect(result.success).toBe(false);
+    expect(asked).toEqual([["src/TokenVault.sol", HEAD, SHA]]);
+    expect(result.message).toContain(
+      "Last changed: src/TokenVault.sol by Ada Lovelace in a0ec94d.",
+    );
+    // The comparison line stays last.
+    expect(result.message.endsWith('Compared with 3f1c2a9 ("Vault v2 audit").')).toBe(true);
+  });
+
+  it("names every changed audited file, in path order", async () => {
+    const files = ["src/TokenVault.sol", "src/PriceOracle.sol", "src/RewardsDistributor.sol"];
+    const { d, asked } = withHistory(files, async (_ws, _repo, path) => ({
+      commit: "b".repeat(40),
+      author: `Dev of ${path}`,
+    }));
+    const result = await runMergeCheck(d, event);
+    expect(asked).toHaveLength(3);
+    expect(result.message).toContain(
+      "Last changed: src/PriceOracle.sol by Dev of src/PriceOracle.sol in bbbbbbb; src/RewardsDistributor.sol by Dev of src/RewardsDistributor.sol in bbbbbbb; src/TokenVault.sol by Dev of src/TokenVault.sol in bbbbbbb.",
+    );
+  });
+
+  it("never changes the verdict when Bitbucket can't answer", async () => {
+    const plain = await runMergeCheck(deps(auditIssues(fixed), ["src/TokenVault.sol"]).d, event);
+    const { d } = withHistory(["src/TokenVault.sol"], async () => {
+      throw new Error("HTTP 500");
+    });
+    const result = await runMergeCheck(d, event);
+    expect(result).toEqual(plain);
+    expect(result.message).not.toContain("Last changed");
+  });
+
+  it("asks nothing when the change was signed off at this commit", async () => {
+    const head = `${HEAD}0123456789abcdef0123456789`;
+    const { d, asked } = withHistory(
+      ["src/TokenVault.sol"],
+      async () => ({ commit: "c".repeat(40), author: "Ada" }),
+      fixed,
+      [head],
+    );
+    const result = await runMergeCheck(d, event);
+    expect(result.message).not.toContain("Last changed");
+    expect(asked).toEqual([]);
+  });
+
+  it("shows a display name, never an email address", () => {
+    expect(authorName({ raw: "Ada Lovelace <ada@example.com>" })).toBe("Ada Lovelace");
+    expect(authorName({ raw: "<ada@example.com>" })).toBe("an unknown author");
+    expect(authorName({ raw: "ada@example.com" })).toBe("an unknown author");
+    expect(authorName({ raw: "x <ada@example.com>", user: { display_name: "Ada L" } })).toBe(
+      "Ada L",
+    );
+    expect(authorName(undefined)).toBe("an unknown author");
   });
 });

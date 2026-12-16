@@ -2,13 +2,18 @@ import api, { assumeTrustedRoute, route } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import type { BitbucketDiffstatEntry } from "@auditgate/drift";
 import { DRIFT_PROPERTY_KEY, ISSUE_PROPERTY_KEY } from "@auditgate/jira";
+import { NETWORKS } from "../shared/contract";
+import type { Rpc } from "./deployments";
 import {
   CheckError,
   NotFound,
   type Bitbucket,
   type FindingIssue,
   type Jira,
+  authorName,
+  type CommitAuthor,
   type JiraConfig,
+  type LastChange,
   type WriteBackStatus,
 } from "./check";
 
@@ -89,6 +94,55 @@ export const forgeBitbucket: Bitbucket = {
       );
     }
     return values;
+  },
+
+  async lastChange(ws, repo, path, head, since) {
+    for (const sha of [head, since]) {
+      if (!/^[0-9a-f]{7,40}$/i.test(sha)) throw new CheckError(`"${sha}" isn't a commit hash.`);
+    }
+    const body = await bitbucketJson<{ values?: BitbucketCommit[] }>(
+      route`/2.0/repositories/${ws}/${repo}/commits/${head}?path=${path}&exclude=${since}&pagelen=1`,
+      "read the file's history",
+    );
+    const commit = body.values?.[0];
+    if (!commit?.hash) return null;
+    return { commit: commit.hash, author: authorName(commit.author) } satisfies LastChange;
+  },
+};
+
+interface BitbucketCommit {
+  hash?: string;
+  author?: CommitAuthor;
+}
+
+/** Largest eth_getCode response read: 64 KiB of code is 128 KiB of hex, plus the envelope. */
+const MAX_RPC_RESPONSE = 200_000;
+
+export const forgeRpc: Rpc = {
+  async getCode(host, address) {
+    if (!NETWORKS.some((n) => n.host === host))
+      throw new CheckError("That RPC host isn't allowed.");
+    let res;
+    try {
+      res = await api.fetch(`https://${host}/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "eth_getCode",
+          params: [address, "latest"],
+        }),
+      });
+    } catch {
+      throw new CheckError(`Couldn't reach ${host}. Try again in a moment.`);
+    }
+    if (!res.ok) throw new CheckError(`${host} didn't answer (HTTP ${res.status}).`);
+    const text = await res.text();
+    if (text.length > MAX_RPC_RESPONSE) {
+      throw new CheckError("The deployed code is larger than any contract AuditGate checks.");
+    }
+    return text;
   },
 };
 

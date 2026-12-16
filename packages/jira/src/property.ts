@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { ContractFingerprint } from "@auditgate/bytecode";
 import { SEVERITY_RANK, type Audit, type Finding, type Severity } from "@auditgate/core";
 
 /** Issue property key written on every finding issue. Indexed for JQL by the manifest. */
@@ -22,6 +23,11 @@ export interface PropertyAudit {
   createdAt: string;
   /** Commits where someone signed off a re-review of every change since the audit. */
   reviewedCommits: string[];
+  /**
+   * The audited build, one fingerprint per contract, for checking deployed code. Absent until
+   * someone uploads the build, so older signatures stay valid.
+   */
+  build?: ContractFingerprint[];
 }
 
 /**
@@ -54,7 +60,11 @@ export type PropertyAuditSource = Pick<
 > & {
   settings?: { blockOnUnreviewedChanges: boolean };
   reviews?: { commit: string }[];
+  build?: { fingerprints: ContractFingerprint[] };
 };
+
+/** At most this many contracts travel on issues; issue properties are capped at 32 KB. */
+export const MAX_BUILD_CONTRACTS = 10;
 
 /** Only the newest sign-offs travel on issues; older commits are long merged. */
 const MAX_REVIEWED_COMMITS = 20;
@@ -95,6 +105,9 @@ export function issueProperty(finding: Finding, audit: PropertyAuditSource): Iss
       reviewedCommits: (audit.reviews ?? [])
         .slice(-MAX_REVIEWED_COMMITS)
         .map((r) => r.commit.toLowerCase()),
+      ...(audit.build?.fingerprints.length
+        ? { build: audit.build.fingerprints.slice(0, MAX_BUILD_CONTRACTS) }
+        : {}),
     },
   };
 }

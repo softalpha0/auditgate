@@ -14,6 +14,7 @@ import ForgeReconciler, {
   Link,
   LoadingButton,
   SectionMessage,
+  Select,
   Spinner,
   Stack,
   Text,
@@ -28,14 +29,17 @@ import type {
   AuditSummary,
   BitbucketSetup,
   BlockerOwners,
+  BuildView,
   CheckChangeResult,
   CreateAuditInput,
+  DeploymentCheck,
   ImportStatus,
   ReportPreview,
   ReportUpload,
 } from "../shared/contract";
 import { RESOLVERS } from "../shared/contract";
 import { call } from "./api";
+import { reduceArtifact, type PickedArtifact } from "./artifact";
 import { SeverityLozenge, StatusLozenge, formatDate, plural, shortSha } from "./labels";
 
 type View =
@@ -681,6 +685,238 @@ const CheckChange = ({ auditId, auditedCommit }: { auditId: string; auditedCommi
   );
 };
 
+// ---------- Check a deployment (deployed code vs. the audited build) ----------
+
+const VERDICT_TITLE: Record<DeploymentCheck["verdict"], string> = {
+  match: "This is the audited build",
+  "same-code-other-metadata": "Same code, different metadata",
+  different: "This is not the audited build",
+  "no-code": "No contract at this address",
+  proxy: "This is a proxy",
+};
+
+const VERDICT_APPEARANCE: Record<
+  DeploymentCheck["verdict"],
+  "success" | "information" | "warning" | "error"
+> = {
+  match: "success",
+  "same-code-other-metadata": "information",
+  different: "error",
+  "no-code": "warning",
+  proxy: "warning",
+};
+
+const DeploymentCard = ({
+  auditId,
+  build,
+  onChanged,
+}: {
+  auditId: string;
+  build: BuildView;
+  onChanged: () => void;
+}) => {
+  const [picked, setPicked] = useState<PickedArtifact[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
+  const [removing, setRemoving] = useState<string>();
+  const [contract, setContract] = useState<string>();
+  const [code, setCode] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<DeploymentCheck>();
+  const [checkError, setCheckError] = useState<string>();
+
+  const ready = picked.filter((p): p is Extract<PickedArtifact, { ok: true }> => p.ok);
+  const selected = contract ?? build.contracts[0]?.name;
+
+  const save = async () => {
+    setSaving(true);
+    setSaveError(undefined);
+    const r = await call<AuditDetail>(RESOLVERS.addBuildContracts, {
+      auditId,
+      artifacts: ready.map((p) => p.artifact),
+    });
+    setSaving(false);
+    if (!r.ok) return setSaveError(r.error);
+    setPicked([]);
+    onChanged();
+  };
+
+  const remove = async (name: string) => {
+    setRemoving(name);
+    setSaveError(undefined);
+    const r = await call<AuditDetail>(RESOLVERS.removeBuildContract, { auditId, contract: name });
+    setRemoving(undefined);
+    if (!r.ok) return setSaveError(r.error);
+    if (contract === name) setContract(undefined);
+    onChanged();
+  };
+
+  const check = async () => {
+    if (!selected) return;
+    setChecking(true);
+    setCheckError(undefined);
+    const r = await call<DeploymentCheck>(RESOLVERS.checkDeployment, {
+      auditId,
+      contract: selected,
+      code,
+    });
+    setChecking(false);
+    if (r.ok) setResult(r.data);
+    else {
+      setResult(undefined);
+      setCheckError(r.error);
+    }
+  };
+
+  const head = {
+    cells: [
+      { key: "name", content: "Contract" },
+      { key: "file", content: "Source" },
+      { key: "size", content: "Runtime code" },
+      { key: "immutables", content: "Set at deploy" },
+      { key: "remove", content: "" },
+    ],
+  };
+  const rows = build.contracts.map((c) => ({
+    key: c.name,
+    cells: [
+      { key: "name", content: <Code>{c.name}</Code> },
+      { key: "file", content: <Text>{c.file}</Text> },
+      { key: "size", content: <Text>{`${c.bytes.toLocaleString("en-US")} bytes`}</Text> },
+      {
+        key: "immutables",
+        content: <Text>{c.immutables ? plural(c.immutables, "immutable") : "Nothing"}</Text>,
+      },
+      {
+        key: "remove",
+        content: (
+          <LoadingButton
+            appearance="subtle"
+            spacing="compact"
+            isLoading={removing === c.name}
+            isDisabled={Boolean(removing) || saving}
+            onClick={() => remove(c.name)}
+          >
+            Remove
+          </LoadingButton>
+        ),
+      },
+    ],
+  }));
+
+  return (
+    <Box xcss={card}>
+      <Stack space="space.150">
+        <Heading as="h3" size="small">
+          Check a deployment
+        </Heading>
+        <Text>
+          Compare the code deployed on chain with the audited build. Values set in the constructor
+          (immutables) are not compared. Nothing is saved.
+        </Text>
+
+        {build.contracts.length ? (
+          <Stack space="space.050">
+            <DynamicTable head={head} rows={rows} label="Audited build" />
+            {build.updatedAt ? (
+              <Text size="small" color="color.text.subtlest">
+                {`Audited build last changed ${formatDate(build.updatedAt)}${build.byName ? ` by ${build.byName}` : ""}.`}
+              </Text>
+            ) : null}
+          </Stack>
+        ) : (
+          <Text color="color.text.subtlest">
+            No audited build yet. A project admin adds the contracts from Foundry&apos;s out/ folder
+            below.
+          </Text>
+        )}
+
+        <Stack space="space.100">
+          <FilePicker
+            label="Add Foundry artifacts (project admins)"
+            description="The per-contract JSON files from the audited commit, such as out/TokenVault.sol/TokenVault.json. Up to 10 at a time. Only the runtime code is sent."
+            onChange={(files) =>
+              setPicked((files || []).map((f) => reduceArtifact(f.name, f.data)))
+            }
+          />
+          {picked
+            .filter((p) => !p.ok)
+            .map((p) => (
+              <ErrorMessage
+                key={p.fileName}
+              >{`${p.fileName}: ${p.ok ? "" : p.error}`}</ErrorMessage>
+            ))}
+          {saveError ? <ErrorMessage>{saveError}</ErrorMessage> : null}
+          <Inline>
+            <LoadingButton isLoading={saving} isDisabled={!ready.length} onClick={save}>
+              {ready.length
+                ? `Add ${ready.map((p) => p.name).join(", ")}`
+                : "Add to the audited build"}
+            </LoadingButton>
+          </Inline>
+        </Stack>
+
+        {build.contracts.length ? (
+          <Stack space="space.100">
+            <Stack space="space.050">
+              <Label labelFor="deploy-contract">Contract</Label>
+              <Select
+                inputId="deploy-contract"
+                options={build.contracts.map((c) => ({ label: c.name, value: c.name }))}
+                value={selected ? { label: selected, value: selected } : undefined}
+                onChange={(option: { value?: string } | null) => {
+                  setContract(option?.value);
+                  setResult(undefined);
+                }}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="deployed-code">Deployed code</Label>
+              <TextArea
+                id="deployed-code"
+                minimumRows={4}
+                isMonospaced
+                value={code}
+                placeholder="0x6080..."
+                onChange={(e) =>
+                  setCode(
+                    String((e as unknown as { target?: { value?: string } }).target?.value ?? ""),
+                  )
+                }
+              />
+              <HelperMessage>
+                Run: cast code ADDRESS --rpc-url YOUR_RPC_URL and paste the output. A JSON-RPC
+                eth_getCode response also works.
+              </HelperMessage>
+            </Stack>
+            <Inline>
+              <LoadingButton
+                appearance="primary"
+                isLoading={checking}
+                isDisabled={!code.trim() || !selected}
+                onClick={check}
+              >
+                Check
+              </LoadingButton>
+            </Inline>
+            {checkError ? <ErrorMessage>{checkError}</ErrorMessage> : null}
+            {result ? (
+              <SectionMessage
+                appearance={VERDICT_APPEARANCE[result.verdict]}
+                title={VERDICT_TITLE[result.verdict]}
+              >
+                <Stack space="space.050">
+                  <Text>{result.message}</Text>
+                </Stack>
+              </SectionMessage>
+            ) : null}
+          </Stack>
+        ) : null}
+      </Stack>
+    </Box>
+  );
+};
+
 // ---------- One audit ----------
 
 const AuditPage = ({ id, back }: { id: string; back: () => void }) => {
@@ -814,6 +1050,14 @@ const AuditPage = ({ id, back }: { id: string; back: () => void }) => {
 
       {!importing ? (
         <CheckChange auditId={summary.id} auditedCommit={summary.auditedCommit} />
+      ) : null}
+
+      {!importing ? (
+        <DeploymentCard
+          auditId={summary.id}
+          build={detail.build}
+          onChanged={() => setTick((t) => t + 1)}
+        />
       ) : null}
 
       {!importing ? (

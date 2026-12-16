@@ -12,14 +12,21 @@ import ForgeReconciler, {
   Link,
   LoadingButton,
   SectionMessage,
+  Select,
   Spinner,
   Stack,
   Text,
   Textfield,
   xcss,
 } from "@forge/react";
-import type { SaveSettingsInput, SaveSettingsResult, SettingsStatus } from "../shared/contract";
-import { RESOLVERS } from "../shared/contract";
+import type {
+  AuditedBuild,
+  DeploymentCheck,
+  SaveSettingsInput,
+  SaveSettingsResult,
+  SettingsStatus,
+} from "../shared/contract";
+import { NETWORKS, RESOLVERS } from "../shared/contract";
 import { call } from "./api";
 
 const card = xcss({
@@ -36,6 +43,155 @@ const empty: SaveSettingsInput = {
   token: "",
   signingSecret: "",
   writeBack: false,
+};
+
+const VERDICT_TITLE: Record<DeploymentCheck["verdict"], string> = {
+  match: "This is the audited build",
+  "same-code-other-metadata": "Same code, different metadata",
+  different: "This is not the audited build",
+  "no-code": "No contract at this address",
+  proxy: "This is a proxy",
+};
+
+const VERDICT_APPEARANCE: Record<
+  DeploymentCheck["verdict"],
+  "success" | "information" | "warning" | "error"
+> = {
+  match: "success",
+  "same-code-other-metadata": "information",
+  different: "error",
+  "no-code": "warning",
+  proxy: "warning",
+};
+
+type Option = { label: string; value: string };
+
+/** Compares a deployed contract with the audited build signed in Jira. Nothing is saved. */
+const DeployedContracts = () => {
+  const [builds, setBuilds] = useState<AuditedBuild[]>();
+  const [loadError, setLoadError] = useState<string>();
+  const [target, setTarget] = useState<string>();
+  const [network, setNetwork] = useState<string>(NETWORKS[0].id);
+  const [address, setAddress] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<DeploymentCheck>();
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    void call<AuditedBuild[]>(RESOLVERS.listBuilds).then((r) =>
+      r.ok ? setBuilds(r.data) : setLoadError(r.error),
+    );
+  }, []);
+
+  const targets: Option[] = (builds ?? []).flatMap((b) =>
+    b.contracts.map((c) => ({
+      label: `${c.name} (${b.auditName})`,
+      value: JSON.stringify([b.auditId, c.name]),
+    })),
+  );
+  const selected = targets.find((t) => t.value === target) ?? targets[0];
+  const networks: Option[] = NETWORKS.map((n) => ({ label: n.name, value: n.id }));
+
+  const check = async () => {
+    if (!selected) return;
+    const [auditId, contract] = JSON.parse(selected.value) as [string, string];
+    setChecking(true);
+    setError(undefined);
+    const r = await call<DeploymentCheck>(RESOLVERS.checkAddress, {
+      auditId,
+      contract,
+      network,
+      address,
+    });
+    setChecking(false);
+    if (r.ok) setResult(r.data);
+    else {
+      setResult(undefined);
+      setError(r.error);
+    }
+  };
+
+  return (
+    <Box xcss={card}>
+      <Stack space="space.150">
+        <Heading as="h3" size="small">
+          Check a deployed contract
+        </Heading>
+        <Text>
+          Compares the code at an address with the audited build signed in Jira. AuditGate reads the
+          code from a public RPC node with one eth_getCode call. Values set in the constructor
+          (immutables) are not compared. Nothing is saved.
+        </Text>
+        {loadError ? <ErrorMessage>{loadError}</ErrorMessage> : null}
+        {!builds && !loadError ? <Spinner label="Loading the audited build" /> : null}
+        {builds && !targets.length ? (
+          <Text color="color.text.subtlest">
+            No audited build yet. In Jira, open the audit and add the Foundry artifacts under Check
+            a deployment. Then reload this page.
+          </Text>
+        ) : null}
+        {targets.length ? (
+          <Stack space="space.100">
+            <Stack space="space.050">
+              <Label labelFor="deployed-contract">Contract</Label>
+              <Select
+                inputId="deployed-contract"
+                options={targets}
+                value={selected}
+                onChange={(o: Option | null) => {
+                  setTarget(o?.value);
+                  setResult(undefined);
+                }}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="deployed-network">Network</Label>
+              <Select
+                inputId="deployed-network"
+                options={networks}
+                value={networks.find((n) => n.value === network)}
+                onChange={(o: Option | null) => {
+                  setNetwork(o?.value ?? NETWORKS[0].id);
+                  setResult(undefined);
+                }}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="deployed-address">Address</Label>
+              <Textfield
+                id="deployed-address"
+                isMonospaced
+                placeholder="0x..."
+                value={address}
+                onChange={(e: { target: { value?: unknown } }) =>
+                  setAddress(String(e.target.value ?? ""))
+                }
+              />
+            </Stack>
+            <Inline>
+              <LoadingButton
+                appearance="primary"
+                isLoading={checking}
+                isDisabled={!address.trim()}
+                onClick={check}
+              >
+                Check now
+              </LoadingButton>
+            </Inline>
+            {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+            {result ? (
+              <SectionMessage
+                appearance={VERDICT_APPEARANCE[result.verdict]}
+                title={VERDICT_TITLE[result.verdict]}
+              >
+                <Text>{result.message}</Text>
+              </SectionMessage>
+            ) : null}
+          </Stack>
+        ) : null}
+      </Stack>
+    </Box>
+  );
 };
 
 const Settings = () => {
@@ -230,6 +386,8 @@ const Settings = () => {
           </Inline>
         </Stack>
       </Box>
+
+      {status.connected && <DeployedContracts />}
     </Stack>
   );
 };

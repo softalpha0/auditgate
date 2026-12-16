@@ -1,3 +1,4 @@
+import type { AuditedContract } from "@auditgate/bytecode";
 import type { CreateContext, IssueFields, IssueProperty, StoredFinding } from "@auditgate/jira";
 import type { StoredAudit } from "../src/shared/contract";
 import type { ImportJob, IssueBody, IssueLink, Jira, Store } from "../src/backend/ports";
@@ -10,6 +11,14 @@ export class MemoryStore implements Store {
   audits = new Map<string, StoredAudit>();
   findings = new Map<string, StoredFinding>();
   links = new Map<string, IssueLink>();
+  builds = new Map<string, AuditedContract[]>();
+
+  async getBuild(auditId: string) {
+    return clone(this.builds.get(auditId) ?? []);
+  }
+  async putBuild(auditId: string, contracts: AuditedContract[]) {
+    this.builds.set(auditId, clone(contracts));
+  }
 
   async getAudit(projectId: string, auditId: string) {
     const a = this.audits.get(`${projectId}:${auditId}`);

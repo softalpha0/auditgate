@@ -3,7 +3,10 @@ import { signDrift, verifyProperty, type DriftProperty } from "@auditgate/jira";
 import { describe, expect, it } from "vitest";
 import type { CreateAuditInput } from "../src/shared/contract";
 import {
+  addBuildContracts,
   changeStatus,
+  checkDeployment,
+  removeBuildContract,
   checkChange,
   createAudit,
   getAudit,
@@ -572,5 +575,116 @@ describe("blocker owners for the audit page", () => {
     expect(owners.byTeam).toEqual([{ team: "Payments", findings: ["C-01"] }]);
     expect(owners.teamworkGraph).toBe("ok");
     await expect(getBlockerOwners(deps, caller.projectId, "nope")).rejects.toThrow(/doesn't exist/);
+  });
+});
+
+describe("deployment check: the audited build", () => {
+  const artifact = (name: string) =>
+    JSON.parse(
+      readFileSync(
+        new URL(`../../../packages/bytecode/test/fixtures/${name}.json`, import.meta.url),
+        "utf8",
+      ),
+    );
+  /** TokenVault as deployed: the runtime code with its immutable slots filled in. */
+  function deployedVault(name = "TokenVault"): string {
+    const a = artifact(name).deployedBytecode;
+    let hex: string = a.object.slice(2);
+    for (const positions of Object.values(a.immutableReferences) as {
+      start: number;
+      length: number;
+    }[][]) {
+      for (const r of positions) {
+        hex =
+          hex.slice(0, r.start * 2) + "ab".repeat(r.length) + hex.slice((r.start + r.length) * 2);
+      }
+    }
+    return `0x${hex}`;
+  }
+
+  it("adds contracts from Foundry artifacts in one save, replacing by name", async () => {
+    const { deps, auditId } = await importedAudit();
+    // In one save, the later of two artifacts with the same name wins.
+    const detail = await addBuildContracts(deps, caller, {
+      auditId,
+      artifacts: [artifact("TokenVault.changed"), artifact("PriceOracle"), artifact("TokenVault")],
+    });
+    expect(detail.build.contracts).toEqual([
+      { name: "PriceOracle", file: "src/PriceOracle.sol", bytes: 423, immutables: 0 },
+      { name: "TokenVault", file: "src/TokenVault.sol", bytes: 2318, immutables: 6 },
+    ]);
+    expect(detail.build.byName).toBe("Ada Lovelace");
+    // The TokenVault that won is the audited one, so the real deployment matches.
+    const check = await checkDeployment(deps, caller.projectId, {
+      auditId,
+      contract: "TokenVault",
+      code: deployedVault(),
+    });
+    expect(check.verdict).toBe("match");
+  });
+
+  it("says when the deployed code isn't the audited code", async () => {
+    const { deps, auditId } = await importedAudit();
+    await addBuildContracts(deps, caller, { auditId, artifacts: [artifact("TokenVault")] });
+    const check = await checkDeployment(deps, caller.projectId, {
+      auditId,
+      contract: "TokenVault",
+      code: `{"jsonrpc":"2.0","id":1,"result":"${deployedVault("TokenVault.changed")}"}`,
+    });
+    expect(check).toMatchObject({ verdict: "different", sameCode: false });
+  });
+
+  it("explains bad input instead of failing", async () => {
+    const { deps, auditId } = await importedAudit();
+    await expect(
+      checkDeployment(deps, caller.projectId, { auditId, contract: "TokenVault", code: "0x00" }),
+    ).rejects.toThrow(/isn't in the audited build/);
+    await addBuildContracts(deps, caller, { auditId, artifacts: [artifact("TokenVault")] });
+    await expect(
+      checkDeployment(deps, caller.projectId, { auditId, contract: "TokenVault", code: "nope" }),
+    ).rejects.toThrow(/cast code/);
+    await expect(addBuildContracts(deps, caller, { auditId, artifacts: [{}] })).rejects.toThrow(
+      /compilation target/,
+    );
+    await expect(addBuildContracts(deps, caller, { auditId, artifacts: [] })).rejects.toThrow(
+      /at least one/,
+    );
+  });
+
+  it("signs the build fingerprints onto every issue for the Bitbucket app", async () => {
+    const { deps, auditId, jobs, jira } = await importedAudit();
+    await addBuildContracts(deps, caller, { auditId, artifacts: [artifact("TokenVault")] });
+    expect(jobs).toHaveLength(1);
+    await runImport(deps, jobs.shift()!);
+    for (const issue of jira.issues) {
+      expect(verifyProperty(issue.property, TEST_SECRET)).toBe(true);
+      expect(issue.property.audit.build).toEqual([
+        expect.objectContaining({ name: "TokenVault", bytes: 2318, immutables: 6 }),
+      ]);
+    }
+    // Removing the last contract takes the build off the issues again.
+    const detail = await removeBuildContract(deps, caller, { auditId, contract: "TokenVault" });
+    expect(detail.build.contracts).toEqual([]);
+    await runImport(deps, jobs.shift()!);
+    expect(jira.issues.every((i) => i.property.audit.build === undefined)).toBe(true);
+    expect(jira.issues.every((i) => verifyProperty(i.property, TEST_SECRET))).toBe(true);
+  });
+
+  it("lets only project admins change the build, but anyone check a deployment", async () => {
+    const { deps, auditId, admin } = await importedAudit();
+    await addBuildContracts(deps, caller, { auditId, artifacts: [artifact("TokenVault")] });
+    admin.value = false;
+    await expect(
+      addBuildContracts(deps, caller, { auditId, artifacts: [artifact("PriceOracle")] }),
+    ).rejects.toThrow(/Only a project admin can change the audited build/);
+    await expect(
+      removeBuildContract(deps, caller, { auditId, contract: "TokenVault" }),
+    ).rejects.toThrow(/Only a project admin/);
+    const check = await checkDeployment(deps, caller.projectId, {
+      auditId,
+      contract: "TokenVault",
+      code: deployedVault(),
+    });
+    expect(check.verdict).toBe("match");
   });
 });

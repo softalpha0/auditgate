@@ -51,6 +51,15 @@ This shows what the release gate would say about a pull request, without setting
    The **Fill in an example** button pastes these two lines for you.
 4. Try a file with an accepted or verified Critical or High finding in it, such as `src/PriceOracle.sol` after accepting C-01's risk. The finding counts as **drifted**, because the code the risk was accepted for has changed.
 
+## 4a. Check a deployment
+
+1. Clone the repo. The demo build's Foundry artifacts are in `packages/bytecode/test/fixtures/`.
+2. On the audit page, under **Check a deployment**, add `TokenVault.json` and `PriceOracle.json` (you need to be a project admin) and click **Add**. The table lists both, with their size and the values set at deploy.
+3. Pick **TokenVault** and paste the contents of `deployedBytecode.object` from `TokenVault.json`. Click **Check**: "This is the audited build".
+4. Paste `deployedBytecode.object` from `TokenVault.changed.json` (the H-03 fix) instead: "This is not the audited build", with the first differing byte.
+
+In the Bitbucket app, **Repository settings** > **AuditGate** has **Check a deployed contract**: pick a contract, a network and an address, and AuditGate reads the code from a public RPC node.
+
 ## 5. Re-import
 
 Upload the same report again under **Re-import the report**. AuditGate reports "Nothing changed since the last import" and creates no duplicates. Edit one finding's title in the file and re-import: only that issue updates.

@@ -1,4 +1,5 @@
 import { kvs, WhereConditions } from "@forge/kvs";
+import type { AuditedContract } from "@auditgate/bytecode";
 import type { StoredFinding } from "@auditgate/jira";
 import type { StoredAudit } from "../shared/contract";
 import type { IssueLink, Store } from "./ports";
@@ -7,9 +8,11 @@ import type { IssueLink, Store } from "./ports";
 //   audit:<projectId>:<auditId>      StoredAudit
 //   finding:<auditId>:<findingId>    StoredFinding
 //   issue:<issueId>                  IssueLink
+//   build:<auditId>                  AuditedContract[] (the audited build, for deployment checks)
 const auditKey = (projectId: string, auditId: string) => `audit:${projectId}:${auditId}`;
 const findingKey = (auditId: string, findingId: string) => `finding:${auditId}:${findingId}`;
 const issueKey = (issueId: string) => `issue:${issueId}`;
+const buildKey = (auditId: string) => `build:${auditId}`;
 
 const PAGE = 100; // KVS query maximum
 const BATCH = 25; // KVS batch maximum
@@ -47,4 +50,6 @@ export const forgeStore: Store = {
     batchSet(findings.map((f) => ({ key: findingKey(f.auditId, f.id), value: f }))),
   getIssueLink: (issueId) => kvs.get<IssueLink>(issueKey(issueId)),
   putIssueLinks: (links) => batchSet(links.map((l) => ({ key: issueKey(l.issueId), value: l }))),
+  getBuild: async (auditId) => (await kvs.get<AuditedContract[]>(buildKey(auditId))) ?? [],
+  putBuild: (auditId, contracts) => kvs.set(buildKey(auditId), contracts),
 };

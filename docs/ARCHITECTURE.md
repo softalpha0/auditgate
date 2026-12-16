@@ -167,3 +167,11 @@ Re-importing an identical report writes nothing to Jira. A finding that disappea
 `/rest/api/3/priority/search` would need `manage:jira-configuration`, so priorities come from the create metadata instead, which needs only `read:jira-work` and also tells us whether priority is on the create screen at all.
 
 No egress, no remotes, no web triggers: the Jira app stays eligible for Runs on Atlassian.
+
+### Deployment check (16 Dec)
+
+Any non-analytics egress makes a Forge app ineligible for Runs on Atlassian, so the Jira app never fetches chain data. On the audit page the user pastes the deployed code (`cast code ADDRESS --rpc-url ...`). Fetching by address lives in the Bitbucket app, which already had egress to `api.atlassian.com`. It can reach 7 public RPC hosts listed in its manifest (Ethereum, Sepolia, Base, Base Sepolia, Arbitrum One, OP Mainnet, Polygon on publicnode.com), one `eth_getCode` call per check, started by a repository admin. Adding them changed the app's permissions, so the Bitbucket app needed a major version and admin consent.
+
+The audited build's code stays in the Jira app's storage (`build:<auditId>`, at most 10 contracts and 100,000 bytes). Only fingerprints go onto issues: per contract, a SHA-256 of the code with immutables and library addresses zeroed, a hash of the CBOR metadata, the size and the zeroed ranges. They are part of the signed issue property, so the Bitbucket app trusts a build only if its signature checks out. Foundry artifacts include the AST and can pass Forge's 500 KB request limit, so the page keeps only `deployedBytecode` and the compilation target before sending.
+
+Verdicts: `match`, `same-code-other-metadata` (same instructions, different metadata hash, e.g. a comment changed), `different` (with the first differing byte), `no-code`, and `proxy` (an EIP-1167 minimal proxy, with the implementation address to check next).

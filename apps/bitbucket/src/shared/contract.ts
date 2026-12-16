@@ -1,3 +1,5 @@
+import type { ContractFingerprint } from "@auditgate/bytecode";
+
 /** Shapes passed between the settings page and its resolver. */
 
 export interface SettingsStatus {
@@ -35,10 +37,44 @@ export interface SaveSettingsResult {
   audits: string[];
 }
 
+/**
+ * Networks the deployed-contract check can read from. Each host is also listed in the manifest's
+ * external fetch permissions; the app can't reach any other RPC host.
+ */
+export const NETWORKS = [
+  { id: "ethereum", name: "Ethereum", host: "ethereum-rpc.publicnode.com" },
+  { id: "sepolia", name: "Ethereum Sepolia", host: "ethereum-sepolia-rpc.publicnode.com" },
+  { id: "base", name: "Base", host: "base-rpc.publicnode.com" },
+  { id: "base-sepolia", name: "Base Sepolia", host: "base-sepolia-rpc.publicnode.com" },
+  { id: "arbitrum", name: "Arbitrum One", host: "arbitrum-one-rpc.publicnode.com" },
+  { id: "optimism", name: "OP Mainnet", host: "optimism-rpc.publicnode.com" },
+  { id: "polygon", name: "Polygon", host: "polygon-bor-rpc.publicnode.com" },
+] as const;
+
+export type NetworkId = (typeof NETWORKS)[number]["id"];
+
+/** One audit's build, from signed Jira issues. */
+export interface AuditedBuild {
+  auditId: string;
+  auditName: string;
+  contracts: ContractFingerprint[];
+}
+
+export interface CheckAddressInput {
+  auditId: string;
+  contract: string;
+  network: string;
+  address: string;
+}
+
+export type { DeploymentCheck } from "@auditgate/bytecode";
+
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
 export const RESOLVERS = {
   getSettings: "getSettings",
   saveSettings: "saveSettings",
   disconnect: "disconnect",
+  listBuilds: "listBuilds",
+  checkAddress: "checkAddress",
 } as const;

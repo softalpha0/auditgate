@@ -9,6 +9,7 @@
     "lint:forge": "forge lint"
   },
   "dependencies": {
+    "@auditgate/bytecode": "workspace:*",
     "@auditgate/core": "workspace:*",
     "@auditgate/drift": "workspace:*",
     "@auditgate/gate": "workspace:*",
