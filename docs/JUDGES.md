@@ -96,6 +96,12 @@ By default the Bitbucket app reads Jira and never writes to it. To see drift rec
 
 **Clear the gate.** In Jira, move C-01 and H-01 to H-03 to **Mark as fixed** (or accept a risk with a reason and an approver). Then, on the audit page, use **Re-review sign-off** with the pull request's head commit (in Bitbucket, the PR's latest commit, all 40 characters) and a note. Those findings become Verified. Push any small commit to the pull request, or click **Merge** to re-run the check: it passes for the signed-off commit and says the changes were signed off in a re-review.
 
+## 6a. GitHub Actions
+
+See it without setting anything up: pull request #1 in <https://github.com/softalpha0/vault-v2/pull/1> changes `src/TokenVault.sol`. Open **Checks**, then **AuditGate / auditgate**. The job failed with "Blocked by AuditGate: 4 open (C-01, H-01, H-02, H-03)", read from the Jira audit on softalpha-dev (KAN-24 to KAN-34).
+
+To run it yourself, follow [`GITHUB_GITLAB.md`](GITHUB_GITLAB.md): pick GitHub as the code host on the New audit form, add two variables and two secrets to the repository, and add one workflow file. About 10 minutes.
+
 ## 7. Rovo agent and MCP tools
 
 These need Rovo. We tested both on a fresh Codegeist development site (`forge site provision`) on 14 and 15 December 2026, following this guide.

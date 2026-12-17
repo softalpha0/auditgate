@@ -46,11 +46,12 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 10. **Who changed it.** When the merge check blocks on drift, it names who last changed each audited file and in which commit, for up to three files, so the reviewer knows whom to ask.
 11. **Check a deployment.** A project admin adds the audited build: Foundry's `out/` files, or Hardhat's build-info file, which lists every contract and where its immutables sit. Anyone on the project can paste `cast code` output on the audit page; in the Bitbucket app a repository admin enters a network and an address instead. AuditGate says whether the deployed code is the audited build. It ignores values set in the constructor and compiler metadata, and recognises minimal proxies.
 12. **Check it every day.** In the Bitbucket app, a repository admin saves the address. Once a day a Forge scheduled trigger reads the code again. When it isn't the audited build, AuditGate opens one Jira issue in the audit's project, with the address, the audit and the result, and opens no other until the code matches again. Then it comments on that issue.
+13. **GitHub and GitLab.** The same gate runs as a GitHub Action or a GitLab CI job: one bundled Node file with no dependencies. It reads the signed findings from Jira with an API token, runs `git diff` against the audited commit, and fails the pull request while a Critical or High finding is open or audited code changed without a re-review. On the New audit form, pick GitHub or GitLab as the code host and the issues link to the exact lines there.
 
 ## How we built it
 
 - **Two Forge apps**, because one Forge app can't span Jira and Bitbucket. The Jira app uses `jira:projectPage`, `jira:issuePanel`, `jira:entityProperty`, a queue `consumer`, `rovo:agent`, `action` and `rovo:mcp`. The Bitbucket app uses `bitbucket:mergeCheck` and `bitbucket:repoSettingsMenuPage`.
-- **Shared logic in plain TypeScript packages:** report parsers, drift, the gate, and the Jira mapping. Both apps run the same gate code, so "Check a change" in Jira and the merge check in Bitbucket always agree. 274 tests, run against real Slither and Aderyn output from a demo Foundry repo with 11 planted bugs. Five exploit tests prove the worst of them, including C-01 and H-01.
+- **Shared logic in plain TypeScript packages:** report parsers, drift, the gate, and the Jira mapping. Both apps and the GitHub/GitLab job run the same gate code, so "Check a change" in Jira, the merge check in Bitbucket and the CI job always agree. 288 tests, run against real Slither and Aderyn output from a demo Foundry repo with 11 planted bugs. Five exploit tests prove the worst of them, including C-01 and H-01.
 - **Imports run on a Forge queue.** Up to 50 issues per bulk call, ordered by severity so C-01 gets the first issue number. Retries are safe: before creating anything, the job adopts issues Jira already created.
 - **Signed finding data.** The Bitbucket app can only read Jira, not the Jira app's storage, so each issue carries its finding as an indexed issue property. Anyone who can edit an issue can edit its properties, so the Jira app signs each one with HMAC-SHA256. The merge check fails if any signature doesn't match. Editing an issue property by hand can't open the gate.
 - **Least access.** The Jira app has no egress and qualifies for Runs on Atlassian. The Bitbucket app calls one host, `api.atlassian.com`, with a scoped API token that only needs `read:jira-work`. It writes to Jira only if an admin turns on recording drift, and then only a signed `auditgate-drift` property that the issue panel shows and JQL can search.
@@ -70,7 +71,7 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 - The gate sits where teams already work. Nobody has to open a new tool or remember to ask a chat window before merging.
 - A tamper-evident link between two Forge apps, without giving the Bitbucket app write access to anything.
 - The Rovo agent and the MCP tools, tested live on a fresh Codegeist development site, with the Jira app flagged as eligible for Runs on Atlassian.
-- 274 automated tests, and CI that builds both Forge apps with the Forge CLI's own tooling.
+- 288 automated tests, and CI that builds both Forge apps with the Forge CLI's own tooling.
 
 ## What we learned
 
@@ -80,13 +81,13 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 
 ## What's next
 
-- GitHub and GitLab support.
 - Checking contracts behind upgradeable (EIP-1967) proxies, not only minimal proxies.
 - Linking the deployment issue to the findings in the contract that changed.
+- Recording drift on Jira issues from GitHub and GitLab, as the Bitbucket app does.
 
 ## How it meets the main technology requirement
 
-AuditGate is built entirely on Forge. The Jira app adds a project page (`jira:projectPage`), an issue panel (`jira:issuePanel`), searchable finding data (`jira:entityProperty`), a background import queue (`consumer`), a Rovo agent with four actions (`rovo:agent`, `action`), the same actions as MCP tools (`rovo:mcp`), and Teamwork Graph reads that show which teams own the findings blocking a release. The Bitbucket app adds a custom merge check (`bitbucket:mergeCheck`), a repository settings page (`bitbucket:repoSettingsMenuPage`) and a daily deployment check (`scheduledTrigger`). Both use UI Kit and Forge storage.
+AuditGate is built entirely on Forge. The Jira app adds a project page (`jira:projectPage`), an issue panel (`jira:issuePanel`), searchable finding data (`jira:entityProperty`), a background import queue (`consumer`), a Rovo agent with four actions (`rovo:agent`, `action`), the same actions as MCP tools (`rovo:mcp`), and Teamwork Graph reads that show which teams own the findings blocking a release. The Bitbucket app adds a custom merge check (`bitbucket:mergeCheck`), a repository settings page (`bitbucket:repoSettingsMenuPage`) and a daily deployment check (`scheduledTrigger`). Both use UI Kit and Forge storage. GitHub and GitLab can't run Forge apps, so for them the same gate code ships as a CI job that reads the Jira app's signed data through the Jira REST API.
 
 ## Bonus prize write-ups
 

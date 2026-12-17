@@ -9,7 +9,7 @@ Built on Forge for Atlassian Codegeist 2026, category Apps for Specialized Indus
 
 [Demo video](https://youtu.be/TD2R7ciXr-Q) · [Test steps for judges](docs/JUDGES.md) · [Marketplace listing](https://marketplace.atlassian.com/apps/271859879) · [Demo pull request](https://bitbucket.org/auditgate-demo/vault-v2/pull-requests/1)
 
-| 274 tests passing | 11 planted bugs, 5 exploit tests | Merge check failed on a live pull request, then passed after sign-off | 3 products: Jira, Bitbucket, Rovo |
+| 288 tests passing | 11 planted bugs, 5 exploit tests | Merge check failed on a live pull request, then passed after sign-off | 3 products: Jira, Bitbucket, Rovo |
 | :---------------: | :------------------------------: | :-------------------------------------------------------------------: | :-------------------------------: |
 
 ![The AuditGate release gate in Jira: a blocked release with its open Critical and High findings](docs/marketplace/screenshot-1-release-gate.png)
@@ -24,18 +24,19 @@ Nomad's bridge was audited in June 2022. Two months later it lost about $190 mil
 
 AuditGate is two Forge apps: one in Jira, one in Bitbucket. Jira holds the findings. Bitbucket enforces them.
 
-| Feature                      | What happens                                                                                                                                                                                                                                          |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Import findings**          | Upload a Markdown audit report, Slither JSON or Aderyn JSON. Each finding becomes a Jira issue with severity, priority and a link to the exact lines. Re-importing updates, never duplicates.                                                         |
-| **Track each finding**       | An issue panel shows the status and history: Open, In fix, Fixed (awaiting re-check), Verified, Drifted, Accepted risk. Accepting a risk needs a reason and a named approver.                                                                         |
-| **Check a change**           | Paste `git diff --name-status` on the audit page. It lists the audited files that changed, the findings they touch, and whether the release is blocked.                                                                                               |
-| **Block the merge**          | A Bitbucket merge check fails while a Critical or High finding is open or drifted, or an audited file changed without a re-review. The message names each finding, its Jira key, and who last changed each audited file.                              |
-| **Record drift**             | Optionally, the merge check marks affected Jira issues with the pull request and changed files. JQL finds them: `auditgateDriftPr = 1`.                                                                                                               |
-| **Sign off a re-review**     | A project admin signs off at a specific commit. Fixed findings become Verified, and the gate passes for exactly that commit.                                                                                                                          |
-| **Who can unblock this**     | For a blocked release, each blocker's Jira assignee and their teams from Teamwork Graph, grouped by team.                                                                                                                                             |
-| **Check a deployment**       | A project admin adds the audited build: Foundry's `out/` files or Hardhat's build-info file. Paste `cast code` output on the audit page, or enter an address in the Bitbucket app, and AuditGate says whether the deployed code is the audited build. |
-| **Check it every day**       | In the Bitbucket app, save the address. Once a day AuditGate checks it again and opens one Jira issue when the code there isn't the audited build.                                                                                                    |
-| **Rovo agent and MCP tools** | Four read-only actions: release readiness, open findings, one finding, and drift. Available to the AuditGate Rovo agent and as `rovo:mcp` tools for Rovo Studio and outside clients.                                                                  |
+| Feature                      | What happens                                                                                                                                                                                                                                                               |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Import findings**          | Upload a Markdown audit report, Slither JSON or Aderyn JSON. Each finding becomes a Jira issue with severity, priority and a link to the exact lines. Re-importing updates, never duplicates.                                                                              |
+| **Track each finding**       | An issue panel shows the status and history: Open, In fix, Fixed (awaiting re-check), Verified, Drifted, Accepted risk. Accepting a risk needs a reason and a named approver.                                                                                              |
+| **Check a change**           | Paste `git diff --name-status` on the audit page. It lists the audited files that changed, the findings they touch, and whether the release is blocked.                                                                                                                    |
+| **Block the merge**          | A Bitbucket merge check fails while a Critical or High finding is open or drifted, or an audited file changed without a re-review. The message names each finding, its Jira key, and who last changed each audited file.                                                   |
+| **Record drift**             | Optionally, the merge check marks affected Jira issues with the pull request and changed files. JQL finds them: `auditgateDriftPr = 1`.                                                                                                                                    |
+| **Sign off a re-review**     | A project admin signs off at a specific commit. Fixed findings become Verified, and the gate passes for exactly that commit.                                                                                                                                               |
+| **Who can unblock this**     | For a blocked release, each blocker's Jira assignee and their teams from Teamwork Graph, grouped by team.                                                                                                                                                                  |
+| **Check a deployment**       | A project admin adds the audited build: Foundry's `out/` files or Hardhat's build-info file. Paste `cast code` output on the audit page, or enter an address in the Bitbucket app, and AuditGate says whether the deployed code is the audited build.                      |
+| **Check it every day**       | In the Bitbucket app, save the address. Once a day AuditGate checks it again and opens one Jira issue when the code there isn't the audited build.                                                                                                                         |
+| **GitHub and GitLab**        | A CI job for GitHub Actions and GitLab CI runs the same gate as the Bitbucket merge check. It reads the signed findings from Jira, fails the pull request while a Critical or High finding is open or audited code changed without a re-review, and names the Jira issues. |
+| **Rovo agent and MCP tools** | Four read-only actions: release readiness, open findings, one finding, and drift. Available to the AuditGate Rovo agent and as `rovo:mcp` tools for Rovo Studio and outside clients.                                                                                       |
 
 ![The AuditGate merge check failing on a Bitbucket pull request, naming each finding and its Jira issue](docs/marketplace/screenshot-3-merge-check.png)
 
@@ -128,15 +129,15 @@ pnpm install
 pnpm check
 ```
 
-`pnpm check` runs lint, format check, typecheck and 274 tests. CI also validates and bundles both Forge apps with the Forge CLI, and runs the Foundry exploit tests for the demo contracts.
+`pnpm check` runs lint, format check, typecheck and 288 tests. CI also validates and bundles both Forge apps with the Forge CLI, and runs the Foundry exploit tests for the demo contracts.
 
-To deploy your own copy, see [`docs/SETUP.md`](docs/SETUP.md).
+To deploy your own copy, see [`docs/SETUP.md`](docs/SETUP.md). To use AuditGate on GitHub or GitLab, see [`docs/GITHUB_GITLAB.md`](docs/GITHUB_GITLAB.md).
 
 ## Status
 
 Both apps are deployed to production and tested on live sites. The Jira app is submitted to the Atlassian Marketplace and pending review. The build log is in [`docs/BUILD_LOG.md`](docs/BUILD_LOG.md).
 
-Next: GitHub and GitLab support, and checking contracts behind upgradeable (EIP-1967) proxies.
+Next: checking contracts behind upgradeable (EIP-1967) proxies, and recording drift on Jira issues from GitHub and GitLab.
 
 ## License
 
