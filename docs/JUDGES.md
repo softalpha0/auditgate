@@ -96,9 +96,11 @@ By default the Bitbucket app reads Jira and never writes to it. To see drift rec
 
 **Clear the gate.** In Jira, move C-01 and H-01 to H-03 to **Mark as fixed** (or accept a risk with a reason and an approver). Then, on the audit page, use **Re-review sign-off** with the pull request's head commit (in Bitbucket, the PR's latest commit, all 40 characters) and a note. Those findings become Verified. Push any small commit to the pull request, or click **Merge** to re-run the check: it passes for the signed-off commit and says the changes were signed off in a re-review.
 
-## 6a. GitHub Actions
+## 6a. GitHub Actions and GitLab CI
 
 See it without setting anything up: pull request #1 in <https://github.com/softalpha0/vault-v2/pull/1> changes `src/TokenVault.sol`. Open **Checks**, then **AuditGate / auditgate**. The job failed with "Blocked by AuditGate: 4 open (C-01, H-01, H-02, H-03)", read from the Jira audit on softalpha-dev (KAN-24 to KAN-34).
+
+The same check on GitLab: merge request !1 in <https://gitlab.com/softalpha/vault-v-2/-/merge_requests/1>. Open **Pipelines**, then the latest pipeline and the **auditgate** job. It failed with "Blocked by AuditGate: 4 open (C-01, H-01, H-02, H-03), 1 audited file changed without re-review (src/TokenVault.sol)", read from a second Jira audit with GitLab as the code host (KAN-35 to KAN-45, whose source links go to gitlab.com).
 
 To run it yourself, follow [`GITHUB_GITLAB.md`](GITHUB_GITLAB.md): pick GitHub as the code host on the New audit form, add two variables and two secrets to the repository, and add one workflow file. About 10 minutes.
 

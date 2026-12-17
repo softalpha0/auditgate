@@ -86,7 +86,7 @@ Any other CI system works too: check out the full history, set the variables, an
 
 ## What it doesn't do (yet)
 
-- We ran it live on GitHub (16 Dec, softalpha0/vault-v2, pull request #1). The GitLab job uses the same file and is covered by tests, but hasn't been run on gitlab.com yet.
+- Nothing, on a new gitlab.com account, until the account is verified: GitLab.com fails pipelines from unverified accounts before any job starts. Verify at <https://gitlab.com/-/identity_verification>, then run the merge request's pipeline again.
 
 - Record drift on the Jira issues. The Bitbucket app can; the CI job only reads.
 - Run on GitHub Enterprise Server or self-managed GitLab with source links to them: the job itself works there, but source links on the issues point to github.com and gitlab.com.
