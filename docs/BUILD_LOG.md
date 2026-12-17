@@ -165,3 +165,5 @@ Live on 16 Dec (Jira app 3.7.0): a GitHub copy of the demo repository, softalpha
 ### 17 Dec: the demo video
 
 Recorded in 10 clips on the live sites: importing an audit, the GitHub and GitLab checks, Bitbucket, the deployment check, Rovo and Claude over MCP. Cut to 4:44 with ffmpeg. ElevenLabs and HeyGen had no credits left, so the narration is Kokoro, a free model run locally. The first cut had the voice drift away from the screen; the final one places each sentence at the start of the clip it describes and holds the last frame when speech runs longer. Subtitles are burned in. The email address and a Windows file dialog were cut. Published at https://youtu.be/prIDf5uYcbo. Narration in `VIDEO_SCRIPT.md`.
+
+The same evening it was re-cut to 3:33 from the same clips, with new narration: the Bitbucket merge check now comes first, at 1:25, and GitHub and GitLab get one short segment near the end. "Check a change" was dropped to save time. Published at https://youtu.be/YaQvXCeqE2A.
