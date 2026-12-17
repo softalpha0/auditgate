@@ -1,6 +1,6 @@
 # Devpost submission
 
-Rewritten 20 Nov 2026 and updated 25 Nov from what runs on softalpha-dev and the auditgate-demo Bitbucket workspace. Every section is ready to paste. Updated 15 Dec with the video, both install links and the Marketplace submission, and 16 Dec with Teamwork Graph. No placeholders remain. Facts about Nomad come from `RESEARCH.md`.
+Rewritten 20 Nov 2026 and updated 25 Nov from what runs on softalpha-dev and the auditgate-demo Bitbucket workspace. Every section is ready to paste. Updated 15 Dec with the video, both install links and the Marketplace submission, 16 Dec with Teamwork Graph, and 17 Dec with the final video and the live GitHub, GitLab and deployment results. No placeholders remain. Facts about Nomad come from `RESEARCH.md`.
 
 ## Project name
 
@@ -8,7 +8,7 @@ AuditGate
 
 ## Tagline (Devpost "elevator pitch", 200 characters max)
 
-Smart contract audit findings become Jira issues, and a Bitbucket merge check blocks pull requests that change audited code while serious findings are open.
+Smart contract audit findings become Jira issues, and a merge check in Bitbucket, GitHub or GitLab blocks pull requests that change audited code while serious findings are open.
 
 ## Category and bonus prizes
 
@@ -50,11 +50,11 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 
 ## How we built it
 
-- **Two Forge apps**, because one Forge app can't span Jira and Bitbucket. The Jira app uses `jira:projectPage`, `jira:issuePanel`, `jira:entityProperty`, a queue `consumer`, `rovo:agent`, `action` and `rovo:mcp`. The Bitbucket app uses `bitbucket:mergeCheck` and `bitbucket:repoSettingsMenuPage`.
-- **Shared logic in plain TypeScript packages:** report parsers, drift, the gate, and the Jira mapping. Both apps and the GitHub/GitLab job run the same gate code, so "Check a change" in Jira, the merge check in Bitbucket and the CI job always agree. 288 tests, run against real Slither and Aderyn output from a demo Foundry repo with 11 planted bugs. Five exploit tests prove the worst of them, including C-01 and H-01.
+- **Two Forge apps**, because one Forge app can't span Jira and Bitbucket. The Jira app uses `jira:projectPage`, `jira:issuePanel`, `jira:entityProperty`, a queue `consumer`, `rovo:agent`, `action` and `rovo:mcp`. The Bitbucket app uses `bitbucket:mergeCheck`, `bitbucket:repoSettingsMenuPage` and a `scheduledTrigger` for the daily deployment check.
+- **Shared logic in plain TypeScript packages:** report parsers, drift, the gate, the Jira mapping, and bytecode comparison. Both apps and the GitHub/GitLab job run the same gate code, so "Check a change" in Jira, the merge check in Bitbucket and the CI job always agree. 288 tests, run against real Slither and Aderyn output and real Foundry and Hardhat builds from a demo repo with 11 planted bugs. Five exploit tests prove the worst of them, including C-01 and H-01.
 - **Imports run on a Forge queue.** Up to 50 issues per bulk call, ordered by severity so C-01 gets the first issue number. Retries are safe: before creating anything, the job adopts issues Jira already created.
 - **Signed finding data.** The Bitbucket app can only read Jira, not the Jira app's storage, so each issue carries its finding as an indexed issue property. Anyone who can edit an issue can edit its properties, so the Jira app signs each one with HMAC-SHA256. The merge check fails if any signature doesn't match. Editing an issue property by hand can't open the gate.
-- **Least access.** The Jira app has no egress and qualifies for Runs on Atlassian. The Bitbucket app calls one host, `api.atlassian.com`, with a scoped API token that only needs `read:jira-work`. It writes to Jira only if an admin turns on recording drift, and then only a signed `auditgate-drift` property that the issue panel shows and JQL can search.
+- **Least access.** The Jira app has no egress and qualifies for Runs on Atlassian: to check a deployment there, the user pastes the code. The Bitbucket app calls `api.atlassian.com` with a scoped API token, and 7 fixed public RPC hosts, one per supported network, sending only the contract address. The token needs `read:jira-work`, plus `write:jira-work` only if an admin turns on recording drift or watches a deployed address. Its only writes to Jira are a signed `auditgate-drift` property and the deployment issue.
 - CI validates both manifests and bundles both apps with the Forge CLI's own tooling on every push.
 
 ## Challenges we ran into
@@ -62,21 +62,25 @@ AuditGate is two Forge apps that work together: one in Jira, one in Bitbucket.
 - **One product, two apps.** Forge apps can't span Jira and Bitbucket or share storage. We made Jira the single source of truth and had the Bitbucket app read it over the REST API with a read-only token.
 - **Trusting data anyone can edit.** Issue properties are editable by any user with edit rights. Signing them, and failing the check on any bad signature, closed that hole.
 - **Measuring "fixed" against the right commit.** Every fix changes an audited file, so measured from the audit commit, a fix always looks like drift. A fixed finding counts as Verified only after someone confirms it, and AuditGate blocks unreviewed changes to audited files on purpose.
+- **Comparing deployed code fairly.** Deployed code differs from the compiled build wherever the constructor set an immutable value, and in the compiler metadata at the end. AuditGate reads the immutable positions from the build, masks them, and compares the metadata separately. Hardhat's per-contract artifact has no immutable positions, so AuditGate takes Hardhat's build-info file instead and says so when given the wrong one.
 - **Jira projects differ.** On our team-managed test project, Priority was missing from both the create screen and the edit metadata, yet Jira accepted it on edit. We found this by checking the live issues through the Atlassian MCP server, then fixed the import to set priority after creating and to fall back to Jira's standard priorities.
-- **Platform details that only show up live.** Forge's `route` helper rejects `..` inside a parameter, which Bitbucket's diff API needs. A settings page resolver gets the workspace and repository IDs but not the page URL. Hard blocking needs Bitbucket Premium; on other plans the check shows a fail but can't stop the merge.
+- **Platform details that only show up live.** Forge's `route` helper rejects `..` inside a parameter, which Bitbucket's diff API needs. A settings page resolver gets the workspace and repository IDs but not the page URL. Hard blocking needs Bitbucket Premium; on other plans the check shows a fail but can't stop the merge. On GitLab.com, pipelines from unverified accounts fail before any job runs.
 
 ## Accomplishments that we're proud of
 
 - The full loop on a real pull request: blocked by findings that live in Jira, drift recorded on 7 Jira issues, four findings fixed, a re-review signed off at the exact commit, and the same check passing on merge.
+- The same gate failing the same way on a real GitHub pull request and a real GitLab merge request, from findings in Jira.
+- A contract on Base caught as not the audited build (1,852 bytes deployed, 2,318 audited), with a Jira issue, KAN-23, opened by the daily check.
 - The gate sits where teams already work. Nobody has to open a new tool or remember to ask a chat window before merging.
-- A tamper-evident link between two Forge apps, without giving the Bitbucket app write access to anything.
+- A tamper-evident link between two Forge apps. The Bitbucket app can't change findings; its only writes are an optional signed drift record and the deployment issue.
 - The Rovo agent and the MCP tools, tested live on a fresh Codegeist development site, with the Jira app flagged as eligible for Runs on Atlassian.
+- The Jira app submitted to the Atlassian Marketplace as a free Cloud app.
 - 288 automated tests, and CI that builds both Forge apps with the Forge CLI's own tooling.
 
 ## What we learned
 
-- Forge's Bitbucket support is strong enough for a real release gate: merge check triggers, repository settings pages and encrypted storage.
-- Test on a real site early. Two of our bugs, the hidden Priority field and the settings page context, only showed up on live sites, and both were found and fixed the same day.
+- Forge's Bitbucket support is strong enough for a real release gate: merge check triggers, repository settings pages, scheduled triggers and encrypted storage.
+- Keeping the rules in plain packages paid off. GitHub and GitLab support took a small CI wrapper, not a second implementation.- Test on a real site early. Several problems, the hidden Priority field, the settings page context and GitLab's account check, only showed up live, and each was found and fixed the same day.
 - The Atlassian MCP server is a good debugging tool. It let us read issue properties and edit metadata directly, without screenshots.
 
 ## What's next
@@ -115,7 +119,7 @@ Pull request #1 in the public demo repo shows both results without any setup: bl
 
 ## Links
 
-- Video: https://youtu.be/TD2R7ciXr-Q
+- Video: https://youtu.be/prIDf5uYcbo
 - Repository: https://github.com/softalpha0/auditgate
 - Install link (Jira): https://developer.atlassian.com/console/install/dc6e5d7c-6f3b-4766-af94-425ef105f7a4?signature=AYABeP9N1I0PHoOKkBdvJQWPZhgAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBotNKxLyvp9Uqo9XPMjPVxgAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDEGXfNCm%2ByvcXd0ZlgIBEIA7B0dqL8NGa5tlvgi%2B0LO1ZPNUy8VV1My7exrT4JAo4bqRw1Xq25OyE8OFA6pX%2BYSv%2BrhYxe%2BnlmfN0TcAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGKBlPlYBd7PCc%2B00etVIhaAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMLsGKG4GMoJzNUf0uAgEQgDvXSTHzusftEU1%2Fxc1h8G12xoybvWP49PgV7HC6T6Uk%2B%2B1yykpE6Z9CnMPD5pAbFtXyp%2F0DUbPklKmmIgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAQyqKkk8behv5Fp0hSgBqSUAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwvgp3UqfQOepZkyggCARCAO1LcWluC9oJ2CnkT0CgGtGeVJ9kkL3wrrRciufzhMxeIFs0MDeH55KZh132JXagog1NeSxu8%2FgM6KdKWAgAAAAAMAAAQAAAAAAAAAAAAAAAAAKkTrw1mExz%2B8wtnWEqTph3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLi35T5rYapU0iwGGqkQyi8%2BAUlF%2B5lBQ%2FmmkEpG%2FjKhme%2BG3YLqCbmm87aRjEVCucVW7uiSKAo2qAwTVL6lOb0I3o%3D&product=jira
 - Install link (Bitbucket): https://developer.atlassian.com/console/install/8c28da68-7ae4-4c36-ac6f-1499fee85676?signature=AYABeAp8p3C3ClRgJ1wiF3WtEegAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBd6TX7j%2BfeNuKzSA%2BT4dY4QAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDCK6pC0FDeOegsM0ZQIBEIA7nLK6X%2B8HYv4HTwaG33QAn8rLg0bqGkWUStHagcReDbha1gUYr7gIf8F8wlj2KFS2X14kSpBi0eiIfi8AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHXEubTzoCVjm25sxVbjJ7jAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMEuoTyJ1JqkQoAc1RAgEQgDtXdW3wA1E3TL%2FmvXVhofkH1m%2BnjimvTmqbY1PbKvoqMsAY3%2BeT4cQWVQ0OkfCquwBGRU8g8r%2FDMSEXjgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAeC1xRqLcn88V44JIfUuNq4AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAzp%2BqUB4QtfZ5n6iLYCARCAO0LCRrY8RZ%2FEBmzz3xe%2FJpoC%2BMf%2FpLbgknCs46dKN4259hH9om00WkBo9wyn04KjNrSir4sNCEKk4Yh8AgAAAAAMAAAQAAAAAAAAAAAAAAAAAKuialsqoj1SdFGmyschWnP%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADI2mO7j2EOANohpg8pjxGPls%2FuV9avqEkMkZiCLabd2Slelhb8Q8BKEDwOv3LOrcF6ysHh%2F4QYCaRJ6WBrbEa0mx0I%3D&product=bitbucket
@@ -123,7 +127,7 @@ Pull request #1 in the public demo repo shows both results without any setup: bl
 
 ## Built with
 
-forge, jira, bitbucket, rovo, mcp, typescript, react, ui-kit, node.js, solidity, foundry, slither, aderyn
+forge, jira, bitbucket, rovo, mcp, typescript, react, ui-kit, node.js, solidity, foundry, hardhat, slither, aderyn, github-actions, gitlab-ci
 
 ## AI use
 

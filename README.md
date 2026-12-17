@@ -1,13 +1,13 @@
 # AuditGate
 
-**Smart contract audit findings become Jira issues, and a Bitbucket merge check blocks pull requests that change audited code while serious findings are open.**
+**Smart contract audit findings become Jira issues, and a merge check in Bitbucket, GitHub or GitLab blocks pull requests that change audited code while serious findings are open.**
 
 [![CI](https://github.com/softalpha0/auditgate/actions/workflows/ci.yml/badge.svg)](https://github.com/softalpha0/auditgate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Built on Forge for Atlassian Codegeist 2026, category Apps for Specialized Industries.
 
-[Demo video](https://youtu.be/TD2R7ciXr-Q) · [Test steps for judges](docs/JUDGES.md) · [Marketplace listing](https://marketplace.atlassian.com/apps/271859879) · [Demo pull request](https://bitbucket.org/auditgate-demo/vault-v2/pull-requests/1)
+[Demo video](https://youtu.be/prIDf5uYcbo) · [Test steps for judges](docs/JUDGES.md) · [Marketplace listing](https://marketplace.atlassian.com/apps/271859879) · [Demo pull request](https://bitbucket.org/auditgate-demo/vault-v2/pull-requests/1)
 
 | 288 tests passing | 11 planted bugs, 5 exploit tests | Merge check failed on a live pull request, then passed after sign-off | 3 products: Jira, Bitbucket, Rovo |
 | :---------------: | :------------------------------: | :-------------------------------------------------------------------: | :-------------------------------: |
