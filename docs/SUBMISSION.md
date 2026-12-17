@@ -1,6 +1,6 @@
 # Devpost submission
 
-Rewritten 20 Nov 2026 and updated 25 Nov from what runs on softalpha-dev and the auditgate-demo Bitbucket workspace. Every section is ready to paste. Updated 15 Dec with the video, both install links and the Marketplace submission, 16 Dec with Teamwork Graph, and 17 Dec with the final video and the live GitHub, GitLab and deployment results. No placeholders remain. Facts about Nomad come from `RESEARCH.md`.
+Rewritten 20 Nov 2026 and updated 25 Nov from what runs on softalpha-dev and the auditgate-demo Bitbucket workspace. Every section is ready to paste. Updated 15 Dec with the video, both install links and the Marketplace submission, 16 Dec with Teamwork Graph, and 17 Dec with the final video, the live GitHub, GitLab and deployment results, and a tagline and Inspiration built around the Codegeist theme. No placeholders remain. Facts about Nomad come from `RESEARCH.md`.
 
 ## Project name
 
@@ -8,16 +8,18 @@ AuditGate
 
 ## Tagline (Devpost "elevator pitch", 200 characters max)
 
-Smart contract audit findings become Jira issues, and a merge check in Bitbucket, GitHub or GitLab blocks pull requests that change audited code while serious findings are open.
+AuditGate gives smart contract teams the context to ship with confidence: which audited code changed, which audit findings block the release, and who in the Teamwork Graph can unblock it.
 
 ## Category and bonus prizes
 
 - Category: Apps for Specialized Industries (finance and Web3)
-- Bonus prizes: Best Agents, Best app with Atlassian MCP, Best Marketplace published app, Best Teamwork Graph integration
+- Bonus prize: Best Marketplace published app. The Devpost form takes one pick. AuditGate also meets the rules for Best Agents, Best app with Atlassian MCP and Best Teamwork Graph integration, and the write-ups for all four are below.
 
 ## Inspiration
 
-Nomad's token bridge was audited in June 2022. Two months later it lost about $190 million through code that, according to the auditor, was changed after the audit began (Zellic, Quantstamp).
+Codegeist asks for apps that give teams the context to ship with confidence. For a smart contract team, that context is three answers before every release: which audited code changed, which audit findings still block the release, and who can unblock them. Today those answers sit in a PDF, a diff and someone's memory. AuditGate answers all three where the team already works: in Jira, in the merge check, and from the Teamwork Graph.
+
+The cost of a wrong answer is real. Nomad's token bridge was audited in June 2022. Two months later it lost about $190 million through code that, according to the auditor, was changed after the audit began (Zellic, Quantstamp).
 
 This gap has a name: audit drift. The code that ships is not the code that was reviewed. An audit arrives as a PDF. Someone copies the findings into tickets by hand. The code keeps changing. A fix review checks that the findings were fixed. Nobody checks what else changed in the audited files before release.
 
@@ -101,7 +103,7 @@ AuditGate is built entirely on Forge. The Jira app adds a project page (`jira:pr
 
 **Best Teamwork Graph integration.** AuditGate consumes the Teamwork Graph API to answer the question every blocked release raises: who can unblock this? For each blocking Critical or High finding it takes the Jira assignee, then reads that person's teams with the curated `atlassianUserInTeams` query, batched for up to 10 people in one request. The audit page groups the blockers by team ("payments: C-01, H-03"), and the release-readiness action returns the same owners, so the Rovo agent and MCP clients can answer "Who owns H-03?" with a team, not just a name. It is read-only and runs as the current user (`read:graph:user:atlassian`, `read:graph:team:atlassian`), so people only see teams they are allowed to see. When the graph has no teams for someone, or an admin hasn't granted the scopes yet, the page says so instead of showing an empty list. When someone is in many teams, it lists five, shared teams first, and counts the rest. Tested live on a fresh Codegeist site: asked "Who owns H-03?", the get-finding action answered softalpha, in payments and four other teams, plus 16 more. Release readiness grouped C-01 and H-03 under payments and flagged H-01 and H-02 as unassigned.
 
-**Best Marketplace published app.** The Jira app is submitted to the Atlassian Marketplace as a free Cloud app from the softalpha0 vendor: https://marketplace.atlassian.com/apps/271859879. It was submitted on 15 Dec 2026 and is pending Atlassian's review, which takes about a week. The listed copy is a separate Forge app, so the judges' install link above keeps working.
+**Best Marketplace published app.** The Jira app is submitted to the Atlassian Marketplace as a free Cloud app from the softalpha0 vendor: https://marketplace.atlassian.com/apps/271859879. It was submitted for listing on 15 Dec 2026, which the rules accept for this prize, with the listing or review-ticket link. The listed copy is a separate Forge app, so the judges' install link above keeps working.
 
 ## Installation and testing
 
@@ -123,7 +125,7 @@ Pull request #1 in the public demo repo shows both results without any setup: bl
 - Repository: https://github.com/softalpha0/auditgate
 - Install link (Jira): https://developer.atlassian.com/console/install/dc6e5d7c-6f3b-4766-af94-425ef105f7a4?signature=AYABeP9N1I0PHoOKkBdvJQWPZhgAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBotNKxLyvp9Uqo9XPMjPVxgAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDEGXfNCm%2ByvcXd0ZlgIBEIA7B0dqL8NGa5tlvgi%2B0LO1ZPNUy8VV1My7exrT4JAo4bqRw1Xq25OyE8OFA6pX%2BYSv%2BrhYxe%2BnlmfN0TcAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGKBlPlYBd7PCc%2B00etVIhaAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMLsGKG4GMoJzNUf0uAgEQgDvXSTHzusftEU1%2Fxc1h8G12xoybvWP49PgV7HC6T6Uk%2B%2B1yykpE6Z9CnMPD5pAbFtXyp%2F0DUbPklKmmIgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAQyqKkk8behv5Fp0hSgBqSUAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwvgp3UqfQOepZkyggCARCAO1LcWluC9oJ2CnkT0CgGtGeVJ9kkL3wrrRciufzhMxeIFs0MDeH55KZh132JXagog1NeSxu8%2FgM6KdKWAgAAAAAMAAAQAAAAAAAAAAAAAAAAAKkTrw1mExz%2B8wtnWEqTph3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLi35T5rYapU0iwGGqkQyi8%2BAUlF%2B5lBQ%2FmmkEpG%2FjKhme%2BG3YLqCbmm87aRjEVCucVW7uiSKAo2qAwTVL6lOb0I3o%3D&product=jira
 - Install link (Bitbucket): https://developer.atlassian.com/console/install/8c28da68-7ae4-4c36-ac6f-1499fee85676?signature=AYABeAp8p3C3ClRgJ1wiF3WtEegAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBd6TX7j%2BfeNuKzSA%2BT4dY4QAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDCK6pC0FDeOegsM0ZQIBEIA7nLK6X%2B8HYv4HTwaG33QAn8rLg0bqGkWUStHagcReDbha1gUYr7gIf8F8wlj2KFS2X14kSpBi0eiIfi8AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHXEubTzoCVjm25sxVbjJ7jAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMEuoTyJ1JqkQoAc1RAgEQgDtXdW3wA1E3TL%2FmvXVhofkH1m%2BnjimvTmqbY1PbKvoqMsAY3%2BeT4cQWVQ0OkfCquwBGRU8g8r%2FDMSEXjgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAeC1xRqLcn88V44JIfUuNq4AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAzp%2BqUB4QtfZ5n6iLYCARCAO0LCRrY8RZ%2FEBmzz3xe%2FJpoC%2BMf%2FpLbgknCs46dKN4259hH9om00WkBo9wyn04KjNrSir4sNCEKk4Yh8AgAAAAAMAAAQAAAAAAAAAAAAAAAAAKuialsqoj1SdFGmyschWnP%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADI2mO7j2EOANohpg8pjxGPls%2FuV9avqEkMkZiCLabd2Slelhb8Q8BKEDwOv3LOrcF6ysHh%2F4QYCaRJ6WBrbEa0mx0I%3D&product=bitbucket
-- Marketplace: https://marketplace.atlassian.com/apps/271859879 (submitted 15 Dec 2026, pending review)
+- Marketplace: https://marketplace.atlassian.com/apps/271859879 (submitted for listing 15 Dec 2026)
 
 ## Built with
 
