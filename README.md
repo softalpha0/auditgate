@@ -12,6 +12,10 @@ Built on Forge for Atlassian Codegeist 2026, category Apps for Specialized Indus
 | 288 tests passing | 11 planted bugs, 5 exploit tests | Merge check failed on a live pull request, then passed after sign-off | 3 products: Jira, Bitbucket, Rovo |
 | :---------------: | :------------------------------: | :-------------------------------------------------------------------: | :-------------------------------: |
 
+> "We don't edit any smart contract code without another audit… It's a good tool to have. It doesn't necessarily have to block; the user could decide what should happen if a PR edits audited code."
+>
+> — Matt, founder of Spicenet
+
 ![The AuditGate release gate in Jira: a blocked release with its open Critical and High findings](docs/marketplace/screenshot-1-release-gate.png)
 
 ## The problem
